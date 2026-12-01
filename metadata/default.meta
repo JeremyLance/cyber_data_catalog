@@ -1,5 +1,5 @@
 []
-access = read : [ * ], write : [ admin, sc_admin, splunk_ops ]
+access = read : [ * ], write : [ admin, sc_admin, splunk_ops, role_dc_service ]
 export = system
 
 [collections]
@@ -21,3 +21,260 @@ export = system
 [transforms/dc_intake_requests_lookup]
 access = read : [ * ], write : [ azu_splunk_esro_siem, azu_splunk_esro_creu, azu_splunk_esro_cde, sc_admin ]
 export = system
+
+# v0.7.5: every scheduled search runs as the service account svc_datacatalog (role
+# role_dc_service) instead of splunk-system-user. Splunk only applies an owner set on
+# each object, so there is one stanza per saved search. Create the user before deploying:
+# a search whose owner does not exist will not run. A local.meta owner on the search head
+# (e.g. from Reassign Knowledge Objects) overrides these.
+[savedsearches/DC%20-%2000%20-%20Load%20or%20refresh%20catalog%20seed]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2000b%20-%20Load%20or%20refresh%20feed%20seed]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2000f%20-%20Auto-catalog%20contracted%20datasets]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2000c%20-%20Catalog%20integrity%20check]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2000d%20-%20Load%20or%20refresh%20infra%20node%20seed]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2000e%20-%20Detect%20and%20log%20infrastructure%20drift%20%28IP%2C%20version%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2001%20-%20Discover%20observed%20datasets]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2002%20-%20Reconcile%20catalog%20vs%20reality]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2003%20-%20Uncataloged%20%28shadow%29%20dataset%20detected]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2004%20-%20Build%20volume%20baselines]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2005%20-%20Tier%200%20data%20outage%20%28war%20room%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2006%20-%20Tier%201-3%20data%20health%20digest]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2007%20-%20Feed-level%20discovery%20%28environment%20aware%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2008%20-%20Dual-home%20divergence]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2009%20-%20Change%20window%20suppression%20audit]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2010%20-%20Harvest%20saved%20searches%20and%20correlation%20searches]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2011%20-%20Harvest%20dashboards]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2012%20-%20Build%20dependency%20edges%20from%20SPL]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2013%20-%20Resolve%20dependency%20edges%20to%20dataset_id]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2014%20-%20Pipeline-correlated%20outage]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2015%20-%20Index%20placement%20conformance]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2016%20-%20Index%20naming%20standard%20conformance]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2017%20-%20Standard%20coverage%20and%20unused%20families]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2020%20-%20Propose%20dataset%20tier%20from%20consumer%20tiers]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2021%20-%20Apply%20tier%20floor%20to%20proposed%20tier]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2029%20-%20Generate%20initial%20schema%20from%20observed%20data]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2030%20-%20Schema%20drift%20-%20field%20level]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2031%20-%20Schema%20fingerprint%20change]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2032%20-%20CIM%20data%20model%20capture%20rate]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2033%20-%20CIM%20required%20field%20coverage]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2034%20-%20CIM%20tag%20and%20eventtype%20coverage]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2035%20-%20Pipeline%20hygiene%20%28latency%2C%20parsing%2C%20truncation%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2036%20-%20Malformed%20sourcetype%20detection]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2037%20-%20Refresh%20contract%20master%20%28dedupe%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2038%20-%20Shadow%20dataset%20classification]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2038b%20-%20Load%20or%20refresh%20sourcetype%20rejection%20seed]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2038c%20-%20Purge%20future-dated%20junk%20pairs%20from%20observed%20datasets]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2038d%20-%20Purge%20future-dated%20junk%20pairs%20from%20index%20conformance%20findings]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2039%20-%20Contract%20master%20pull%20staleness]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2039b%20-%20CIRT%20coverage%20file%20pull%20staleness]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2040%20-%20Knowledge%20object%20usage%20from%20audit]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2041%20-%20Detection%20execution%20health]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2042%20-%20Silent%20detection%20review]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2043%20-%20Detection%20health%20rollup]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2045%20-%20Measure%20dataset%20gates%20%28normalization%2C%20detection%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2050%20-%20Governance%20scorecard]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2060%20-%20Federated%20requirement%20gap%20register]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2061%20-%20Required-but-missing%20summary]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2062%20-%20ATT%26CK%20technique%20coverage%20and%20exposure]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2063%20-%20ATT%26CK%20detection%20mapping%20%28detail%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2070%20-%20Ingest%20cost%20attribution]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2071%20-%20Consolidation%20savings%20model]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2072%20-%20Volume%20and%20cost%20by%20index%20family]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2073%20-%20Byte-level%20volume%20baseline%20and%20truncation%20canary]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2074%20-%20Payload%20shape%20change%20%28silent%20format%20drift%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2080%20-%20Orphan%20and%20offboarding%20gap%20detection]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2081%20-%20Tenant%20offboarding%20readiness]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2090%20-%20Infra%20node%20heartbeat%20and%20health%20%28registry-driven%2C%20all%20types%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2091%20-%20Auto-populate%20Edge%20Processor%20nodes%20%28OTel%20metrics%2C%20control-plane-free%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2092%20-%20Edge%20Processor%20heartbeat%20%28OTel%20self-metrics%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2093%20-%20Infra%20node%20outage%20%28Tier%200%20-%20immediate%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2094%20-%20Infra%20node%20health%20digest%20%28Tier%201%2B%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2095%20-%20Build%20infra%20volume%20baseline]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2096%20-%20Infra%20volume%20anomaly%20%28partial%20failure%20detection%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2097%20-%20Infra%20dependency%20check%20-%20datasets%20behind%20each%20node]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2098%20-%20Discover%20HF%2FEP%20candidates]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2099%20-%20Discover%20UF%20nodes%20and%20their%20HF%20path]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2099b%20-%20UF%20count%20validation%20against%20HF-reported%20connections]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101%20-%20Build%20CIM%20coverage%20scorecard%20%288-domain%29]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101a%20-%20CIM%20coverage%20scorecard%20-%20Authentication]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101b%20-%20CIM%20coverage%20scorecard%20-%20Alerts]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101c%20-%20CIM%20coverage%20scorecard%20-%20Network_Traffic]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101d%20-%20CIM%20coverage%20scorecard%20-%20Network_Sessions]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101e%20-%20CIM%20coverage%20scorecard%20-%20Intrusion_Detection]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101f%20-%20CIM%20coverage%20scorecard%20-%20Malware]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101g%20-%20CIM%20coverage%20scorecard%20-%20Endpoint]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101h%20-%20CIM%20coverage%20scorecard%20-%20Web]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101i%20-%20CIM%20coverage%20scorecard%20-%20Change]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101j%20-%20CIM%20coverage%20scorecard%20-%20Email]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101k%20-%20CIM%20coverage%20scorecard%20-%20Network_Resolution]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20102%20-%20CIM%20Command%20Center%20daily%20progress%20snapshot]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20103%20-%20Auditor%20rollup%20daily%20snapshot]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20104%20-%20Index%20list%20and%20retention%20check]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101z%20-%20CIM%20coverage%20scorecard%20-%20prune%20stale%20rows]
+owner = svc_datacatalog

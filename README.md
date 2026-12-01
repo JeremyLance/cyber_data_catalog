@@ -24,7 +24,7 @@ On a fresh install, review the macros below before the first scheduled run.
 3. Create index `summary_datacatalog` (Cloud admin UI on Splunk Cloud).
 3b. Review `dc_index_registry_seed.csv` and `dc_index_placement_rules_seed.csv` — these encode
    the ESRO index naming standard. Ratify the flagged issues before enabling DC-15/16.
-4. Enable DC-01/02/03 (or DC-07 instead of DC-01 if already dual-homing). Verify.
+4. Enable DC-01/02/03. Verify. (DC-07 was merged into DC-01 in v0.7.5.)
 5. Then DC-10..14, then 20, then 30..35, then 41..43, then 60..62, then 70/71, then 80/81.
 
 ## Grain
@@ -44,7 +44,7 @@ On a fresh install, review the macros below before the first scheduled run.
 | DC-39b | CIRT coverage file pull staleness (ships disabled with the cirt_* inputs) |
 | DC-38c/38d | purge the future-dated junk pairs from `dc_observed` and `dc_index_conformance` |
 | DC-04/05/06 | volume baselines, Tier 0 outage, tiered digest |
-| DC-07/08/09 | environment-aware discovery, dual-home divergence, change-window audit |
+| DC-07/08/09 | environment-aware discovery (merged into DC-01, disabled), dual-home divergence (disabled until a feed is dual-homed), change-window audit |
 | DC-10..13 | knowledge object harvest, dependency graph |
 | DC-14 | pipeline-correlated outage (one page instead of thirty) |
 | DC-20 | propose dataset tier from consumer tiers |
@@ -103,7 +103,7 @@ DC-00c alerts if this is ever violated (records present but missing identity fie
 
 ## Current-state notes (as of hand-off)
 - **Nothing is dual-homed yet.** All feeds seeded as `sole_source` / `environment=saas2`.
-  Enable DC-07 now (it is environment-aware and works fine single-stream).
+  DC-01 writes feed_id and environment, so DC-07 stays disabled (merged in v0.7.5).
   **Leave DC-08 disabled** until SBL pipelines integrate and something is genuinely dual-homed.
 - **license_usage.log is available**, so DC-70/72/73/74 can be enabled now.
   Set `dc_cost_per_gb` to the contracted rate first.
@@ -136,6 +136,31 @@ GitHub pull every 2 hours when that pull returns rows (it never writes an empty 
 `Contracts/contracts_master.csv` every 2 hours, DC-37 rebuilds `dc_contracts_master.csv` from it
 15 minutes later, and DC-39 alerts if the pull has not succeeded in 6 hours. The GitHub copy is now
 the source of truth: hand edits to `dc_contracts_master.csv` are overwritten on the next DC-37 run.
+
+## Service account
+Scheduled searches run as `svc_datacatalog` (set per search in `metadata/default.meta`). Create the user and role
+before deploying; a search whose owner does not exist will not run. Role `role_dc_service`:
+
+```
+importRoles = user
+srchIndexesAllowed = sec_*;summary_datacatalog;_internal;_audit;_metrics
+srchIndexesDefault = sec_*
+srchJobsQuota = 12
+srchDiskQuota = 2000
+srchMaxTime = 4h
+capabilities: schedule_search, run_collect, output_file
+```
+- `_metrics` is for DC-91/92 (Edge Processor OTel metrics). No `rtsearch`; leave `srchTimeWin` unset.
+- The role is on the app's write list. It also needs read on every app so the DC-10/11 harvest sees all saved searches
+  and dashboards.
+- Measured peak concurrency before 0.7.5 was 12, with searches every 5 and 10 minutes. Nothing now runs more often
+  than hourly. Check skipped runs with the query under "Measuring search cost".
+
+One-time after upgrading to 0.7.5 (DC-00d keeps tiers already in the KV Store), move the HF/EP nodes to Tier 1:
+```
+| inputlookup dc_infra_nodes_lookup | where declared_tier="Tier 0" | eval declared_tier="Tier 1", _key=node_id
+| outputlookup append=t dc_infra_nodes_lookup
+```
 
 ## Measuring search cost
 Per-search cost over the last 7 days. Run on the search head. Use `savedsearch_name="DC - *"` whatever account owns the searches.
@@ -179,15 +204,38 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 
 ## Changelog
 ### 0.7.5
-Schedule tuning - scheduled runs drop from about 1,456 to 1,006 a day, and fewer searches start together at the top of the hour.
-- DC-05 (Tier 0 data outage): every 5 minutes -> hourly at :12, right after DC-01. last_seen only changes when DC-01 runs,
-  so the extra runs detected nothing, and from :35 each hour they measured silence from a stale last_seen, which would
-  raise false DATA_DOWN alerts against the 30-minute Tier 0 budget. Faster detection needs DC-01 to run more often.
-- DC-14 (pipeline-correlated outage): every 10 minutes -> hourly at :13, after DC-07.
-- DC-08 (dual-home divergence): disabled. All 308 feeds are sole_source. Enable it with the first dual-homed feed.
-- DC-35 (pipeline hygiene): every 2 hours -> every 6 hours.
-- DC-39b (CIRT pull staleness): every 2 hours -> every 6 hours.
-- DC-101a-k (CIM scorecard): every 4 hours -> 01:00 and 13:00, same 3-minute stagger. The Command Center's live mode is unchanged.
+Service account, 12-hour health checks and schedule tuning. From the audit trail (about 39 days), the app used
+about 10.4 hours of search time a day across roughly 1,456 scheduled runs. With this release, about 2.7 hours across
+roughly 212 runs, and nothing runs more often than hourly.
+
+**Service account.** `metadata/default.meta` sets `owner = svc_datacatalog` on every saved search, so they run as that
+user with role `role_dc_service` instead of `splunk-system-user`, and adds `role_dc_service` to the app's write list so
+its searches can write the KV Store lookups. See "Service account" above for the role settings.
+
+**12-hour health checks (all indexed data).**
+- `dc_default_silence`: every dataset is DATA_DOWN after 12 hours of silence, whatever its tier (was 30 min to 3 days).
+  A per-dataset `max_silence_minutes` in `dc_contracts` still overrides it.
+- Volume is checked over the last 12 hours: `events_12h` against half the daily baseline (new macro `dc_volume_12h`),
+  low and high. Used by DC-05, DC-06 and Data Health. Feeds with a strong day/night pattern can read low overnight.
+- DC-06 runs at 06:20 and 18:20 and now also reports VOLUME_SPIKE. DC-05 and DC-14 run every 4 hours after DC-01.
+
+**DC-01 and DC-07 merged.** DC-01 runs every 4 hours and writes one row per dataset with feed_id, environment,
+events_24h and events_12h. DC-07 is disabled. DC-01 also keeps `field_fingerprint` and `bytes_24h`: its plain upsert
+wiped DC-31's fingerprint every hour, so DC-31 could never alert. DC-38c drops the old feed_id-keyed rows DC-07 wrote.
+DC-02 runs every 4 hours; the Data Health trend uses 4-hour buckets.
+
+**Infrastructure is Tier 1, alert after 12 hours.**
+- `dc_infra_nodes_seed.csv`: the 121 HF and EP nodes move from Tier 0 to Tier 1. DC-00d keeps tiers already in the KV
+  Store, so run the one-time update under "Service account" once.
+- `dc_infra_default_silence`: Tier 1 is 12 hours (was 60 minutes).
+- DC-90 and DC-92 every 2 hours (were 10 and 5 minutes). DC-93 (Tier 0 only) and DC-94 (Tier 1+) run every 2 hours
+  after them. DC-94 alerts once per node and is suppressed for 12 hours per node.
+- DC-95 and DC-96 disabled. DC-95 took 1-2 hours a run and wrote `median_events_hourly`; DC-96 reads
+  `median_throughput_kbps`, which nothing writes, so it could never fire. Rebuild both from throughput history first.
+
+**Other schedule changes.**
+- DC-08 disabled: all 308 feeds are sole_source.
+- DC-35 and DC-39b every 6 hours (were 2). DC-101a-k at 01:00 and 13:00 (were every 4 hours). DC-40 weekly (was daily).
 - New README section "Measuring search cost".
 
 ### 0.7.4
