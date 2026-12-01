@@ -462,7 +462,7 @@
 | append [| inputlookup dc_requirement_coverage_lookup | stats max(checked) as c | eval src="Federated requirements (DC-60)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
 | append [| inputlookup dc_index_retention_lookup | stats max(checked) as c | eval src="Index list and retention (DC-104)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
 | append [search index=summary_datacatalog source="dc_cim_progress" earliest=-7d | stats max(snapshot) as c | eval src="CIM Command Center snapshot (DC-102)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
-| append [| inputlookup dc_observed_lookup | stats max(last_seen) as c | eval src="Observed datasets (DC-01/07)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
+| append [| inputlookup dc_observed_lookup | stats max(last_seen) as c | eval src="Observed datasets (DC-01)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
 | append [| inputlookup dc_dataset_gates_lookup | stats max(checked) as c | eval src="Measured dataset gates (DC-45)", refreshed=strftime(c,"%Y-%m-%d %H:%M")]
 | append [| inputlookup dc_datasets_lookup | where match(notes,"^Auto-cataloged") | rex field=notes "^Auto-cataloged (?<d>\d{4}-\d{2}-\d{2})" | stats max(d) as refreshed | eval src="Last dataset auto-cataloged (DC-00f)"]
 | append [search index=_internal sourcetype="dc:github_file_pull" earliest=-7d | stats latest(_time) as c, latest(status) as st by input_name | eval src="GitHub pull: ".replace(input_name,"dc_github_file_pull://",""), refreshed=strftime(c,"%Y-%m-%d %H:%M")." (".st.")"]

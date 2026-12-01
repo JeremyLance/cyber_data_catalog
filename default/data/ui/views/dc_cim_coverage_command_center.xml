@@ -45,7 +45,7 @@
     </input>
     <input type="dropdown" token="mode" depends="$tab_cim$">
       <label>CIM coverage mode</label>
-      <choice value="lookup">Fast (latest score per sourcetype, refreshed every 4h)</choice>
+      <choice value="lookup">Fast (latest score per sourcetype, refreshed twice a day)</choice>
       <choice value="live">Live (query selected time range)</choice>
       <default>lookup</default>
       <change>
@@ -570,7 +570,7 @@
        ==================================================== -->
   <row depends="$mode_fast$,$tab_cim$">
     <panel>
-      <title>CIM field coverage scorecard (DC-101a-k, one search per data model, every 4 hours)</title>
+      <title>CIM field coverage scorecard (DC-101a-k, one search per data model, twice a day)</title>
       <table>
         <search>
           <query>| inputlookup dc_cim_coverage_scorecard_lookup
@@ -941,7 +941,7 @@
 
         <h3>Limits</h3>
         <ul>
-          <li>Fast mode shows the latest score for each sourcetype. Each data model is re-scored every 4 hours from the previous 4 hours of data; a sourcetype that goes quiet keeps its last score (see the checked column) for up to 7 days, then drops off.</li>
+          <li>Fast mode shows the latest score for each sourcetype. Each data model is re-scored twice a day (01:00 and 13:00) from the previous 4 hours of data; a sourcetype that goes quiet keeps its last score (see the checked column) for up to 7 days, then drops off.</li>
           <li>Only accelerated data counts (summariesonly=true).</li>
           <li>Eleven data models are scored: Authentication, Alerts, Network_Traffic, Network_Sessions, Intrusion_Detection, Malware, Endpoint (Processes), Web, Change, Email, Network_Resolution (DNS). Others (for example DLP or Vulnerabilities) are not.</li>
         </ul>
