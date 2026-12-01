@@ -1,9 +1,9 @@
-# Cyber Data & Detection Catalog - v0.7.2
+# Cyber Data & Detection Catalog - v0.7.5
 
 Install: copy `cyber_data_catalog/` to `$SPLUNK_HOME/etc/apps/` and restart, or
 upload the tarball via Apps -> Manage Apps -> Install app from file.
 
-**Saved searches ship enabled and scheduled** (`disabled = 0`), except DC-70, which v0.5.1 retired into DC-72.
+**Saved searches ship enabled and scheduled** (`disabled = 0`), except DC-70, which v0.5.1 retired into DC-72, and DC-08, which v0.7.5 disabled until a feed is dual-homed.
 On a fresh install, review the macros below before the first scheduled run.
 
 ## Edit these before enabling anything
@@ -137,7 +137,59 @@ GitHub pull every 2 hours when that pull returns rows (it never writes an empty 
 15 minutes later, and DC-39 alerts if the pull has not succeeded in 6 hours. The GitHub copy is now
 the source of truth: hand edits to `dc_contracts_master.csv` are overwritten on the next DC-37 run.
 
+## Measuring search cost
+Per-search cost over the last 7 days. Run on the search head. Use `savedsearch_name="DC - *"` whatever account owns the searches.
+
+Run time, events scanned and results (`_audit`):
+```
+index=_audit sourcetype=audittrail action=search info=completed savedsearch_name="DC - *" earliest=-7d
+| stats count as runs, avg(total_run_time) as avg_sec, max(total_run_time) as max_sec, sum(total_run_time) as total_sec,
+        sum(scan_count) as events_scanned, avg(result_count) as avg_results by savedsearch_name
+| eval runs_per_day=round(runs/7,1), run_hours_per_day=round(total_sec/7/3600,2), events_scanned_per_day=round(events_scanned/7)
+| sort - total_sec
+```
+
+CPU and memory (`_introspection`, sampled about every 10 seconds, so CPU seconds are approximate and very short runs may not appear):
+```
+index=_introspection sourcetype=splunk_resource_usage component=PerProcess data.search_props.app=cyber_data_catalog data.search_props.type=scheduled earliest=-7d
+| stats sum(data.pct_cpu) as pct, max(data.mem_used) as mem_mb by data.search_props.sid data.search_props.label
+| eval cpu_sec=pct/100*10
+| stats count as runs, round(avg(cpu_sec),1) as avg_cpu_sec, round(sum(cpu_sec)/7) as cpu_sec_per_day, max(mem_mb) as peak_mem_mb by data.search_props.label
+| sort - cpu_sec_per_day
+```
+
+Disk used by search results still on disk (counts toward the owner's `srchDiskQuota`):
+```
+| rest /services/search/jobs splunk_server=local count=0 | search label="DC - *"
+| stats count as artifacts, max(diskUsage) as max_bytes, sum(diskUsage) as total_bytes by label
+| eval total_mb=round(total_bytes/1024/1024,1) | sort - total_bytes
+```
+
+Data written to the summary index by DC-02, 50, 102, 103 and 104:
+```
+index=summary_datacatalog earliest=-7d | eval bytes=len(_raw)
+| stats count as events, sum(bytes) as bytes by source | eval mb_per_day=round(bytes/7/1024/1024,2)
+```
+
+Skipped runs (concurrency or quota):
+```
+index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earliest=-7d
+| stats count by savedsearch_name reason
+```
+
 ## Changelog
+### 0.7.5
+Schedule tuning - scheduled runs drop from about 1,456 to 1,006 a day, and fewer searches start together at the top of the hour.
+- DC-05 (Tier 0 data outage): every 5 minutes -> hourly at :12, right after DC-01. last_seen only changes when DC-01 runs,
+  so the extra runs detected nothing, and from :35 each hour they measured silence from a stale last_seen, which would
+  raise false DATA_DOWN alerts against the 30-minute Tier 0 budget. Faster detection needs DC-01 to run more often.
+- DC-14 (pipeline-correlated outage): every 10 minutes -> hourly at :13, after DC-07.
+- DC-08 (dual-home divergence): disabled. All 308 feeds are sole_source. Enable it with the first dual-homed feed.
+- DC-35 (pipeline hygiene): every 2 hours -> every 6 hours.
+- DC-39b (CIRT pull staleness): every 2 hours -> every 6 hours.
+- DC-101a-k (CIM scorecard): every 4 hours -> 01:00 and 13:00, same 3-minute stagger. The Command Center's live mode is unchanged.
+- New README section "Measuring search cost".
+
 ### 0.7.4
 - DC-103 (Auditor daily snapshot) also saves g1/g2/g3, g1_measured, g2_measured, auto_cataloged,
   shared_contract and siem_done per AE, so a later change in a percentage can be traced to real
