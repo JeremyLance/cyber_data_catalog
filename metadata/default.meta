@@ -233,6 +233,12 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%20101k%20-%20CIM%20coverage%20scorecard%20-%20Network_Resolution]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%20101l%20-%20CIM%20coverage%20scorecard%20-%20Data_Access]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20101m%20-%20CIM%20coverage%20scorecard%20-%20DLP]
+owner = svc_datacatalog
+
 [savedsearches/DC%20-%20102%20-%20CIM%20Command%20Center%20daily%20progress%20snapshot]
 owner = svc_datacatalog
 
@@ -240,6 +246,9 @@ owner = svc_datacatalog
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%20103%20-%20Auditor%20rollup%20daily%20snapshot]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%20106%20-%20CIM%20domain%20scorecard%20daily%20snapshot]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%20104%20-%20Index%20list%20and%20retention%20check]
