@@ -11,22 +11,12 @@ export = system
 [views]
 export = system
 
-# v0.7.0: intake requests are written from the Telemetry Navigator page and the
-# Intake Tracker by the SIEM, CREU and CDE teams. The lookup definition needs the
-# same write roles as the collection so outputlookup from the tracker works.
-[collections/dc_intake_requests]
-access = read : [ * ], write : [ azu_splunk_esro_siem, azu_splunk_esro_creu, azu_splunk_esro_cde, sc_admin ]
-export = system
-
-[transforms/dc_intake_requests_lookup]
-access = read : [ * ], write : [ azu_splunk_esro_siem, azu_splunk_esro_creu, azu_splunk_esro_cde, sc_admin ]
-export = system
-
 # v0.7.5: every scheduled search runs as the service account svc_datacatalog (role
 # role_dc_service) instead of splunk-system-user. Splunk only applies an owner set on
 # each object, so there is one stanza per saved search. Create the user before deploying:
 # a search whose owner does not exist will not run. A local.meta owner on the search head
 # (e.g. from Reassign Knowledge Objects) overrides these.
+
 [savedsearches/DC%20-%2000%20-%20Load%20or%20refresh%20catalog%20seed]
 owner = svc_datacatalog
 
@@ -61,12 +51,6 @@ owner = svc_datacatalog
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2006%20-%20Tier%201-3%20data%20health%20digest]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%2007%20-%20Feed-level%20discovery%20%28environment%20aware%29]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%2008%20-%20Dual-home%20divergence]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2009%20-%20Change%20window%20suppression%20audit]
@@ -115,9 +99,6 @@ owner = svc_datacatalog
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2033%20-%20CIM%20required%20field%20coverage]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%2034%20-%20CIM%20tag%20and%20eventtype%20coverage]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2035%20-%20Pipeline%20hygiene%20%28latency%2C%20parsing%2C%20truncation%29]
@@ -177,9 +158,6 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%2063%20-%20ATT%26CK%20detection%20mapping%20%28detail%29]
 owner = svc_datacatalog
 
-[savedsearches/DC%20-%2070%20-%20Ingest%20cost%20attribution]
-owner = svc_datacatalog
-
 [savedsearches/DC%20-%2071%20-%20Consolidation%20savings%20model]
 owner = svc_datacatalog
 
@@ -187,6 +165,9 @@ owner = svc_datacatalog
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2073%20-%20Byte-level%20volume%20baseline%20and%20truncation%20canary]
+owner = svc_datacatalog
+
+[savedsearches/DC%20-%2073a%20-%20Volume%20daily%20history%20backfill%20%28manual%29]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2074%20-%20Payload%20shape%20change%20%28silent%20format%20drift%29]
@@ -207,31 +188,16 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%2092%20-%20Edge%20Processor%20heartbeat%20%28OTel%20self-metrics%29]
 owner = svc_datacatalog
 
-[savedsearches/DC%20-%2093%20-%20Infra%20node%20outage%20%28Tier%200%20-%20immediate%29]
-owner = svc_datacatalog
-
 [savedsearches/DC%20-%2094%20-%20Infra%20node%20health%20digest%20%28Tier%201%2B%29]
 owner = svc_datacatalog
 
-[savedsearches/DC%20-%2095%20-%20Build%20infra%20volume%20baseline]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%2096%20-%20Infra%20volume%20anomaly%20%28partial%20failure%20detection%29]
-owner = svc_datacatalog
-
 [savedsearches/DC%20-%2097%20-%20Infra%20dependency%20check%20-%20datasets%20behind%20each%20node]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%2098%20-%20Discover%20HF%2FEP%20candidates]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2099%20-%20Discover%20UF%20nodes%20and%20their%20HF%20path]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%2099b%20-%20UF%20count%20validation%20against%20HF-reported%20connections]
-owner = svc_datacatalog
-
-[savedsearches/DC%20-%20101%20-%20Build%20CIM%20coverage%20scorecard%20%288-domain%29]
 owner = svc_datacatalog
 
 [savedsearches/DC%20-%20101a%20-%20CIM%20coverage%20scorecard%20-%20Authentication]
@@ -270,6 +236,9 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%20102%20-%20CIM%20Command%20Center%20daily%20progress%20snapshot]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%20105%20-%20CIM%20reconciliation%20snapshot]
+owner = svc_datacatalog
+
 [savedsearches/DC%20-%20103%20-%20Auditor%20rollup%20daily%20snapshot]
 owner = svc_datacatalog
 
@@ -278,3 +247,4 @@ owner = svc_datacatalog
 
 [savedsearches/DC%20-%20101z%20-%20CIM%20coverage%20scorecard%20-%20prune%20stale%20rows]
 owner = svc_datacatalog
+
