@@ -67,9 +67,9 @@ On a fresh install, review the macros below before the first scheduled run.
 `dc_catalog_home` · `dc_dataset_detail` · `dc_data_health` · `dc_impact_analysis` ·
 `dc_migration_pipeline` · `dc_cim_normalization` · `dc_detection_health` · `dc_index_standard` · `dc_coverage_cost_lifecycle` ·
 `dc_infrastructure` · `dc_mitre_matrix` · `dc_cim_coverage_command_center` · `dc_ingestion_quality` ·
-`dc_intake_navigator` · `dc_intake_tracker` · `dc_auditor_rollup`
+`dc_auditor_rollup`
 
-The nav groups them into five menus: Tenants and Catalog, Data Quality, Detections, Intake and Audit, Platform.
+The nav groups them into five menus: Tenants and Catalog, Data Quality, Detections, Audit, Platform.
 
 Drilldown and form pages (not in the nav): `dc_sourcetype_reject` · `dc_infra_promote` · `dc_setup`
 
@@ -352,7 +352,7 @@ DC-02 runs every 4 hours; the Data Health trend uses 4-hour buckets.
   both values are kept and the dashboard lists them as findings.
 - DC-103 saves the rollup daily to `summary_datacatalog` (source=`dc_auditor_rollup`).
 
-**Telemetry intake into Splunk**
+**Telemetry intake into Splunk** (removed in v0.9.0: the Telemetry Navigator, Intake Tracker, their static files and the dc_intake_requests collection were taken out of the app)
 - The Telemetry Navigator (`appserver/static/telemetry_navigator/`) now runs inside the app
   (`dc_intake_navigator`). Opened there, it shows **Save to Splunk**, which writes the request to the
   new `dc_intake_requests` KV collection using the user's own Splunk session (no tokens in the page).
