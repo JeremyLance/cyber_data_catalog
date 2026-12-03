@@ -1,6 +1,11 @@
 <form script="dc_table_export.js" theme="dark" version="1.1">
   <label>Cyber Data Catalog - Detection Health and ATT&amp;CK Exposure</label>
-  <description>Enabled is not the same as working. Confidence = data flowing + CIM normalized + BAS validated + executing without skips. The CIRT rows show the detections CIRT has approved and is monitoring, pulled from GitHub.</description>
+  <description>Enabled is not the same as working. Confidence = data flowing + CIM normalized + BAS validated + executing without skips. The CIRT rows show the detections CIRT has approved and is monitoring, pulled from GitHub. The CIRT CIM Field Check near the bottom shows per-field CIM coverage for any sourcetype, with or without a contract.</description>
+
+  <init>
+    <set token="fc_note">Pick a sourcetype to start.</set>
+    <set token="fc_empty"> </set>
+  </init>
 
   <!-- Shared base searches -->
   <search id="cirt_status">
@@ -12,6 +17,63 @@
 | eval state_order=case(coverage_state="NO HEALTHY COVERAGE",1, coverage_state="SINGLE POINT OF FAILURE",2, coverage_state="degraded",3, 1=1,4)
 | fillnull value=0 detections_failing_checks detections_cirt_approved detections_cirt_healthy]]></query>
     <earliest>-1m</earliest>
+  </search>
+
+  <!-- ============ CIRT CIM FIELD CHECK (v0.10.0) ============ -->
+  <!-- Picks the best scored model for the chosen sourcetype (DC-101a-m scorecard). -->
+  <search id="fc_pick">
+    <query><![CDATA[| inputlookup dc_cim_coverage_scorecard_lookup
+| where sourcetype="$fc_st$"
+| stats max(coverage_score) as s by domain
+| sort - s
+| head 1
+| lookup dc_cim_model_fields model as domain OUTPUT root
+| eval dm=domain." ".mvindex(root,0), s=round(s,1)]]></query>
+    <earliest>-1m</earliest>
+    <done>
+      <condition match="'job.resultCount' == 0">
+        <set token="fc_note">$fc_st$ is not in any scored CIM model (DC-101a-m). Map it to CIM (tags and field aliases) or review it for reject. You can still pick a model to test it against.</set>
+      </condition>
+      <condition>
+        <set token="form.fc_dm">$result.dm$</set>
+        <set token="fc_note">Best scored model for $fc_st$: $result.domain$ ($result.s$% on the DC-101 scorecard). Pick another model to compare.</set>
+      </condition>
+    </done>
+  </search>
+  <search id="fc_parse">
+    <query>| makeresults | eval v="$fc_dm$" | eval m=mvindex(split(v," "),0), r=mvindex(split(v," "),1) | table m r</query>
+    <done>
+      <set token="fc_model">$result.m$</set>
+      <set token="fc_root">$result.r$</set>
+    </done>
+  </search>
+  <!-- One sample of up to 5,000 events of the sourcetype through the data model: % of events with a real value per field. -->
+  <search id="fc_base">
+    <query><![CDATA[| datamodel $fc_dm$ search
+| search sourcetype="$fc_st$"
+| head 5000
+| fields $fc_root$.*
+| rename $fc_root$.* as dm_*
+| foreach dm_* [ eval <<FIELD>>=if(isnull(mvfind('<<FIELD>>',"^(?!unknown$$).+")), null(), 1) ]
+| stats count as total count(dm_*) as dm_*
+| eval x=total
+| fields - total
+| untable x field has
+| rename x as total
+| eval field=replace(field,"^dm_",""), pct=round(100*has/total,1), model="$fc_model$"
+| where NOT match(field,"^(tag|is_|_)")
+| lookup dc_cim_model_fields model field OUTPUT weight
+| eval weighted=if(isnotnull(weight),"yes","no")]]></query>
+    <earliest>$fc_time.earliest$</earliest>
+    <latest>$fc_time.latest$</latest>
+    <done>
+      <condition match="'job.resultCount' == 0">
+        <set token="fc_empty">No $fc_st$ events reached $fc_model$ in this window. Either the sourcetype is not tagged for this model or no events arrived; widen the window or pick another model.</set>
+      </condition>
+      <condition>
+        <set token="fc_empty"> </set>
+      </condition>
+    </done>
   </search>
 
   <fieldset submitButton="false" autoRun="true">
@@ -211,6 +273,143 @@
         <format type="color" field="data_at_risk"><colorPalette type="map">{"yes":#DC4E41,"no":#53A051}</colorPalette></format>
         <format type="color" field="cirt_approved"><colorPalette type="map">{"yes":#006D9C}</colorPalette></format>
       </table></panel>
+  </row>
+  <row>
+    <panel>
+      <title>CIRT CIM Field Check - per-field CIM coverage for one sourcetype, contract or not</title>
+      <input type="dropdown" token="fc_domain" searchWhenChanged="true">
+        <label>Domain</label>
+        <choice value="*">All domains</choice>
+        <choice value="Endpoint">Endpoint</choice>
+        <choice value="Cloud">Cloud</choice>
+        <choice value="IAM">IAM</choice>
+        <choice value="Network">Network</choice>
+        <choice value="Email">Email</choice>
+        <choice value="Data Access">Data Access</choice>
+        <choice value="SaaS/App">SaaS/App</choice>
+        <choice value="Security Alerts">Security Alerts</choice>
+        <choice value="Unmapped">Unmapped</choice>
+        <default>*</default>
+      </input>
+      <input type="dropdown" token="fc_st" searchWhenChanged="true">
+        <label>Sourcetype (lowest score first; type to search)</label>
+        <fieldForLabel>label</fieldForLabel>
+        <fieldForValue>sourcetype</fieldForValue>
+        <allowCustomValues>true</allowCustomValues>
+        <search>
+          <query><![CDATA[| `dc_cim_domain_rows`
+| search domain="$fc_domain$"
+| stats max(score) as s min(unscored) as u dc(tenant) as t by sourcetype
+| eval label=sourcetype." - ".if(u=1,"not scored",round(s,0)."%")." - ".t." tenant(s)"
+| sort u s
+| fields label sourcetype]]></query>
+          <earliest>-1m</earliest>
+        </search>
+      </input>
+      <input type="dropdown" token="fc_dm" searchWhenChanged="true">
+        <label>CIM data model</label>
+        <fieldForLabel>model</fieldForLabel>
+        <fieldForValue>dm</fieldForValue>
+        <search>
+          <query>| inputlookup dc_cim_model_fields | stats count by model root | eval dm=model." ".root | fields model dm</query>
+        </search>
+      </input>
+      <input type="time" token="fc_time" searchWhenChanged="true">
+        <label>Sample window</label>
+        <default>
+          <earliest>-4h@m</earliest>
+          <latest>now</latest>
+        </default>
+      </input>
+      <html>
+        <p style="margin:2px 0;font-size:12px">Pick a sourcetype; the best scored model is selected for you. The check samples up to 5,000 of its events through the data model (no contract or acceleration needed) and shows how many carry a real value (not empty, not "unknown") for every field in the model. Weighted fields are the ones the DC-101 scorecard scores; fixing those raises the CIM score. CIM mapping is per sourcetype, so the sample covers every tenant sending it (see "Where it is sent from").</p>
+        <p style="margin:4px 0;font-size:12px"><b>$fc_note$</b></p>
+        <p style="margin:4px 0;font-size:12px;color:#F1813F"><b>$fc_empty$</b></p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$fc_model$">
+    <panel>
+      <single>
+        <title>Weighted CIM score (this sample)</title>
+        <search base="fc_base"><query>| where weighted="yes" | eval c=pct*weight/100 | stats sum(c) as s | eval s=round(s,1)</query></search>
+        <option name="underLabel">$fc_model$ weights, sampled now</option>
+        <option name="unit">%</option>
+        <option name="numberPrecision">0.0</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Scorecard score (DC-101)</title>
+        <search><query>| inputlookup dc_cim_coverage_scorecard_lookup | where sourcetype="$fc_st$" AND domain="$fc_model$" | stats max(coverage_score) as s | eval s=round(s,1)</query><earliest>-1m</earliest></search>
+        <option name="underLabel">last scheduled score, best index</option>
+        <option name="unit">%</option>
+        <option name="numberPrecision">0.0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Events sampled</title>
+        <search base="fc_base"><query>| stats max(total) as t</query></search>
+        <option name="underLabel">up to 5,000 in the sample window</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Weighted fields below 80%</title>
+        <search base="fc_base"><query>| where weighted="yes" AND pct&lt;80 | stats count</query></search>
+        <option name="underLabel">CIRT fix list below</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$fc_model$">
+    <panel>
+      <title>Fix list - weighted $fc_model$ fields not fully populated (most points lost first)</title>
+      <table>
+        <search base="fc_base"><query><![CDATA[| where weighted="yes" AND pct<100
+| eval points_lost=round((100-pct)*weight/100,1), action=if(pct=0,"Map or alias this field (no events carry it)","Fill the field for the events that miss it")
+| sort - points_lost
+| table field weight pct points_lost action
+| rename field as "Field", weight as "Weight %", pct as "Populated %", points_lost as "Score points lost", action as "CIRT action"]]></query></search>
+        <option name="count">10</option>
+        <format type="color" field="Populated %"><colorPalette type="expression">case(value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+      </table>
+    </panel>
+    <panel>
+      <title>Where it is sent from (DC-105 snapshot)</title>
+      <table>
+        <search><query><![CDATA[| `dc_cim_domain_rows`
+| where sourcetype="$fc_st$"
+| eval score=if(unscored=1,"-",round(score,1))
+| sort tenant
+| table tenant index domain score cim_models_scored stage events_7d
+| rename tenant as "Tenant", index as "Index", domain as "Domain", score as "CIM score", cim_models_scored as "Scored in models", stage as "Onboarding stage", events_7d as "Events 7d"]]></query><earliest>-1m</earliest></search>
+        <option name="count">10</option>
+        <format type="number" field="Events 7d"><option name="precision">0</option><option name="useThousandSeparators">true</option></format>
+      </table>
+    </panel>
+  </row>
+  <row depends="$fc_model$">
+    <panel>
+      <title>Every $fc_model$ field for $fc_st$ - % of sampled events with a real value</title>
+      <table>
+        <search base="fc_base"><query><![CDATA[| eval w_order=if(weighted="yes",0,1)
+| sort w_order - pct field
+| table field weighted weight has total pct
+| rename field as "Field", weighted as "Weighted", weight as "Weight %", has as "Events with a value", total as "Events sampled", pct as "Populated %"]]></query></search>
+        <option name="count">50</option>
+        <format type="color" field="Populated %"><colorPalette type="expression">case(value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Weighted"><colorPalette type="map">{"yes":#006D9C}</colorPalette></format>
+      </table>
+    </panel>
   </row>
   <row>
     <panel>
