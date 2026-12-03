@@ -17,9 +17,7 @@
     <view name="dc_detection_health"/>
     <view name="dc_mitre_matrix"/>
   </collection>
-  <collection label="Intake and Audit">
-    <view name="dc_intake_navigator"/>
-    <view name="dc_intake_tracker"/>
+  <collection label="Audit">
     <view name="dc_auditor_rollup"/>
   </collection>
   <collection label="Platform">
