@@ -1,9 +1,9 @@
-# Cyber Data & Detection Catalog - v0.7.5
+# Cyber Data & Detection Catalog - v0.10.0
 
 Install: copy `cyber_data_catalog/` to `$SPLUNK_HOME/etc/apps/` and restart, or
 upload the tarball via Apps -> Manage Apps -> Install app from file.
 
-**Saved searches ship enabled and scheduled** (`disabled = 0`), except DC-70, which v0.5.1 retired into DC-72, and DC-08, which v0.7.5 disabled until a feed is dual-homed.
+**Saved searches ship enabled and scheduled** (`disabled = 0`), except DC-73a, a manual backfill for the volume history file (run it once if `dc_volume_daily_history.csv` is lost). v0.9.0 removed DC-07, DC-08, DC-34, DC-70, DC-93, DC-95, DC-96 and DC-98.
 On a fresh install, review the macros below before the first scheduled run.
 
 ## Edit these before enabling anything
@@ -14,6 +14,8 @@ On a fresh install, review the macros below before the first scheduled run.
 | `dc_local_environment` | **Per Splunk instance.** Set to `legacy_<site>` on old sites, `saas2` on the target. |
 | `dc_cost_per_gb` | Your contracted $/GB/year. Ships as 0.08, a placeholder - confirm before sharing cost figures. |
 | `dc_index_family` | Derives index family + scope from the ESRO naming standard. |
+| `dc_cim_domain_map` | Places each index family in a CIM domain (Endpoint, Cloud, IAM, Network, Email, Data Access, SaaS/App, Security Alerts) for the Auditor CIM Domains section. Edit the `case()` when a new family is added. |
+| `dc_data_access_indexes` | Indexes DC-101l/m read while the Data_Access and DLP models are not accelerated. |
 
 ## Load order
 1. **Enable and run `DC - 00`.** This is the search that creates and populates `dc_datasets`.
@@ -24,7 +26,7 @@ On a fresh install, review the macros below before the first scheduled run.
 3. Create index `summary_datacatalog` (Cloud admin UI on Splunk Cloud).
 3b. Review `dc_index_registry_seed.csv` and `dc_index_placement_rules_seed.csv` — these encode
    the ESRO index naming standard. Ratify the flagged issues before enabling DC-15/16.
-4. Enable DC-01/02/03. Verify. (DC-07 was merged into DC-01 in v0.7.5.)
+4. Enable DC-01/02/03. Verify.
 5. Then DC-10..14, then 20, then 30..35, then 41..43, then 60..62, then 70/71, then 80/81.
 
 ## Grain
@@ -44,13 +46,17 @@ On a fresh install, review the macros below before the first scheduled run.
 | DC-39b | CIRT coverage file pull staleness (ships disabled with the cirt_* inputs) |
 | DC-38c/38d | purge the future-dated junk pairs from `dc_observed` and `dc_index_conformance` |
 | DC-04/05/06 | volume baselines, Tier 0 outage, tiered digest |
-| DC-07/08/09 | environment-aware discovery (merged into DC-01, disabled), dual-home divergence (disabled until a feed is dual-homed), change-window audit |
+| DC-09 | change-window audit |
 | DC-10..13 | knowledge object harvest, dependency graph |
 | DC-14 | pipeline-correlated outage (one page instead of thirty) |
 | DC-20 | propose dataset tier from consumer tiers |
 | DC-21 | raise proposed tier to the floor in `dc_tier_floor_seed.csv` (Tier 0 candidates) |
 | DC-30/31 | schema drift (field level, fingerprint) — EXPENSIVE |
-| DC-32/33/34 | CIM capture rate, required field coverage, tag coverage |
+| DC-32/33 | CIM capture rate, required field coverage |
+| DC-101a-m | CIM field coverage scorecard, one search per data model (13: a-k accelerated; l Data_Access and m DLP unaccelerated, Data Access indexes only) into `dc_cim_coverage_scorecard` |
+| DC-101z | daily: prune scorecard rows not refreshed in 7 days |
+| DC-105 | 06:15 and 18:15: CIM reconciliation snapshot (`dc_cim_recon_snapshot.csv`) read by the CIM Command Center, DC-17, DC-45, DC-102 and the Auditor CIM Domains section |
+| DC-106 | daily 06:50: CIM domain score per tenant x domain to `summary_datacatalog` (source=`dc_cim_domain`): Auditor trend, week over week, BP legacy drop-off |
 | DC-35 | pipeline hygiene: latency p95, timestamp errors, truncation |
 | DC-40 | KO usage from `index=_audit` |
 | DC-41/42/43 | detection execution health, silent detections, confidence rollup |
@@ -58,9 +64,10 @@ On a fresh install, review the macros below before the first scheduled run.
 | DC-50 | weekly governance scorecard |
 | DC-60/61 | federated requirement gap register |
 | DC-62 | ATT&CK technique coverage and exposure |
-| DC-70/71 | ingest cost attribution, consolidation savings model |
+| DC-71 | consolidation savings model |
 | DC-15/16/17 | index placement conformance, naming conformance, standard coverage |
-| DC-72/73/74 | cost by index family, byte baselines, silent payload-shape change |
+| DC-72/73/74 | cost by index family, byte baselines, silent payload-shape change (DC-73 is the single license_usage.log scan; DC-73a manual backfill) |
+| DC-00d/00e, DC-90..99 | infra node seed and drift, heartbeat and health, digest (DC-94), dependency check, UF and HF discovery |
 | DC-80/81 | orphan/offboarding gap detection, tenant offboarding readiness |
 
 ## Dashboards
@@ -98,14 +105,16 @@ DC-00c alerts if this is ever violated (records present but missing identity fie
   Write the recursive expander (see build guide §4.3) before trusting impact analysis.
 - DC-30/31/32/33 use `map`. Scope them; raise `maxsearches` deliberately.
 - `license_usage.log` may not be reachable on a Splunk Cloud search head. See build guide §8.
-- Legacy Splunk sites are separate instances: deploy DC-07 there and ship results in.
+- Legacy Splunk sites are separate instances: discovery there needs its own copy of the app (DC-07 was removed in v0.9.0).
+- DC-101l/m score Data_Access and DLP without acceleration (about 45 seconds per run on the Data Access indexes). When the models are accelerated, set `summariesonly=true` and use `dc_scope_indexes`.
+- The CIM Field Check (Detection Health) samples through `| datamodel`, which drops `index`, so it filters by sourcetype only and covers every tenant sending that sourcetype. It is a 5,000-event sample, not a full count.
 
 
 ## Current-state notes (as of hand-off)
 - **Nothing is dual-homed yet.** All feeds seeded as `sole_source` / `environment=saas2`.
-  DC-01 writes feed_id and environment, so DC-07 stays disabled (merged in v0.7.5).
-  **Leave DC-08 disabled** until SBL pipelines integrate and something is genuinely dual-homed.
-- **license_usage.log is available**, so DC-70/72/73/74 can be enabled now.
+  DC-01 writes feed_id and environment. DC-07 and DC-08 were removed in v0.9.0; bring a dual-home check back
+  when SBL pipelines integrate and something is genuinely dual-homed.
+- **license_usage.log is available**, so DC-72/73/74 can be enabled now.
   Set `dc_cost_per_gb` to the contracted rate first.
 - **CMC is available** — use it to cross-check DC-72 totals in the first week.
 
@@ -203,6 +212,59 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 ```
 
 ## Changelog
+### 0.10.0
+CIM domain scorecard for the Auditor rollup, CIM field check for CIRT, Data_Access and DLP scoring.
+
+**Auditor rollup revamp.** The page is split into sections picked from a Section link at the top: Overview,
+CIM Domains, Onboarding & Plan, Data Quality, Retention, Sources. The headline row stays on every section and gains a
+CIM domain average tile. Wave, LOB, AE and Plan filters apply to the headline, Overview and Onboarding.
+- **CIM Domains**: domain tiles (Endpoint, Cloud, IAM, Network, Email, Data Access, SaaS/App, Security Alerts) with the
+  overall average, a domain table with the AE average and the Core average side by side (AVERAGE row at the top), an
+  AE x Domain matrix, a per-tenant sourcetype drilldown with the next CIRT action, a daily trend and week over week by
+  tenant. Its Tenant filter covers all AEs, Core (incl. BP legacy), Core only, BP (legacy) and each AE.
+- A domain % is the average best CIM score (DC-101a-m) of a tenant's sourcetypes in the domain, averaged across
+  tenants. Sourcetypes in no scored model count as 0, so CIRT can map them or mark them for reject. Indexes outside
+  the naming standard are Unmapped: listed, not averaged. Colors: red under 50, amber 50-79, green 80 and up.
+- Legacy `_bp` indexes (an AE waiting for UHGID indexes) count under Core and show as their own BP (legacy) row;
+  Data Quality tracks their drop-off.
+- **Data Quality** adds CIM index hygiene: nonconforming index names, families with no domain, UHGIDs with more than
+  6 digits, UHGIDs with no AE name, and BP legacy indexes.
+- The team scorecard adds the CIM domain averages (AEs, Core). Sources lists DC-106 and the scorecard refresh times.
+
+**CIRT CIM Field Check (Detection Health).** Pick a domain and a sourcetype; the best scored model is selected. Up to
+5,000 events are sampled through the data model (no contract or acceleration needed) and every model field shows the
+% of events with a real value (not empty, not "unknown"). Weighted fields, the weighted score, the DC-101 score and a
+fix list ordered by score points lost are shown, plus every tenant and index sending the sourcetype. Rows in the
+Auditor drilldown open it in a new tab.
+
+**New searches and objects.**
+- DC-101l (Data_Access) and DC-101m (DLP): same pattern as DC-101a-k, `summariesonly=false` on the Data Access
+  indexes only, since neither model is accelerated yet. DLP weights: user 25, action 20, signature 20, severity 15,
+  src 10, dest 10. Data_Access: user 25, action 25, object 20, object_category 10, src 10, dest 10.
+- DC-106: daily CIM domain snapshot to `summary_datacatalog`, source=`dc_cim_domain`.
+- Macros `dc_cim_domain_map`, `dc_cim_domain_rows`, `dc_data_access_indexes`.
+- Lookup `dc_cim_model_fields` (`lookups/dc_cim_model_fields.csv`): weighted fields and weights for all 13 models.
+- `metadata/default.meta`: owner `svc_datacatalog` on DC-101l, DC-101m and DC-106.
+
+### 0.9.0
+Scheduled searches retuned for speed and accuracy; Telemetry Navigator intake removed.
+- Removed the Telemetry Navigator and Intake Tracker pages, their static files and the `dc_intake_requests`
+  collection. The Auditor rollup no longer shows intake.
+- Removed searches: DC-07 (merged into DC-01), DC-08 (no dual-homed feeds), DC-34, DC-70 (retired into DC-72),
+  DC-93 (its checks moved into DC-94), DC-95/96 and DC-98 (replaced by DC-99).
+- DC-73 is the single license_usage.log scan: each day it adds the prior complete day to
+  `dc_volume_daily_history.csv` (30 days kept). DC-72 and DC-74 read that file. DC-73a (manual) rebuilds it.
+- DC-17 reads 7-day counts from the DC-105 snapshot; DC-60 reads "flowing" from `dc_observed_lookup`.
+- DC-35 latency from tstats on events indexed in the last 15 minutes (exact p50/p95, no sampling).
+- DC-94 is the single infra node alert and adds DISCONNECTED_FROM_CLOUD, QUEUE_BLOCKED, QUEUE_CRITICAL and
+  HEALTH_DEGRADED. DC-97 reads the UF-to-HF map from `dc_uf_nodes_lookup` (DC-99). DC-99 also writes Heavy Forwarder
+  candidates for `dc_infra_promote`. DC-00e runs daily.
+
+### 0.8.0
+- DC-105: twice a day (06:15 and 18:15) runs `dc_cim_recon` once for every tenant and sourcetype and saves
+  `dc_cim_recon_snapshot.csv`. The CIM Coverage Command Center reads the snapshot instead of a 7-day scan on every
+  load (about 221 seconds per load before). DC-45 and DC-102 read it too.
+- DC-90: one metrics.log pass scoped to the active registry hosts, registry-first rows so silent nodes go stale.
 ### 0.7.5
 Service account, 12-hour health checks and schedule tuning. From the audit trail (about 39 days), the app used
 about 10.4 hours of search time a day across roughly 1,456 scheduled runs. With this release, about 2.7 hours across
