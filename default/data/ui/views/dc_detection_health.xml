@@ -281,13 +281,15 @@
         <label>Domain</label>
         <choice value="*">All domains</choice>
         <choice value="Endpoint">Endpoint</choice>
+        <choice value="Compute / Server">Compute / Server</choice>
+        <choice value="Web / Application">Web / Application</choice>
         <choice value="Cloud">Cloud</choice>
-        <choice value="IAM">IAM</choice>
         <choice value="Network">Network</choice>
-        <choice value="Email">Email</choice>
-        <choice value="Data Access">Data Access</choice>
-        <choice value="SaaS/App">SaaS/App</choice>
-        <choice value="Security Alerts">Security Alerts</choice>
+        <choice value="IAM">IAM</choice>
+        <choice value="Email / Collaboration">Email / Collaboration</choice>
+        <choice value="Data / Database">Data / Database</choice>
+        <choice value="SaaS / Business App">SaaS / Business App</choice>
+        <choice value="Security Tooling">Security Tooling</choice>
         <choice value="Unmapped">Unmapped</choice>
         <default>*</default>
       </input>
