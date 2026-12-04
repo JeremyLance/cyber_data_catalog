@@ -1,6 +1,6 @@
 <form script="dc_table_export.js" theme="dark" version="1.1">
   <label>Auditor - AE Program Rollup</label>
-  <description>One view of what every team is tracking for each acquired entity: data catalog, SIEM contracts, CIM normalization, and CIRT detections. "Measured" figures come from Splunk now. "Workbook" figures come from the lead auditor's AE_Log_Source_Matrix workbook (dc_ae_program lookup). Pick a section below; the Sources section has every definition and refresh time. Wave, LOB, AE and Plan filters apply to the headline, Overview and Onboarding sections; the CIM Domains section has its own Tenant filter (AEs, Core, BP legacy).</description>
+  <description>One view of what every team is tracking for each acquired entity: data catalog, SIEM contracts, CIM normalization, and CIRT detections. "Measured" figures come from Splunk now. "Workbook" figures come from the lead auditor's AE_Log_Source_Matrix workbook (dc_ae_program lookup). Pick a section below; the Sources section has every definition and refresh time. LOB and AE filters apply to the headline, Overview and Onboarding sections; the CIM Domains section has its own Tenant filter (AEs, Core, BP legacy).</description>
 
   <init>
     <set token="ret_group_label">all groups</set>
@@ -22,18 +22,10 @@
     <latest>now</latest>
   </search>
   <search id="filtered" base="rollup">
-    <query>| fillnull value="-" wave lob | search wave="$wave$" lob="$lob$" uhgid="$ae$" plan_status="$plan$"</query>
+    <query>| fillnull value="-" wave lob | search lob="$lob$" uhgid="$ae$"</query>
   </search>
 
   <fieldset submitButton="false" autoRun="true">
-    <input type="dropdown" token="wave" searchWhenChanged="true">
-      <label>Wave</label>
-      <choice value="*">All waves</choice>
-      <default>*</default>
-      <fieldForLabel>label</fieldForLabel>
-      <fieldForValue>wave</fieldForValue>
-      <search><query>| inputlookup dc_ae_program | stats count by wave | where wave!="" | eval label="Wave ".wave | sort wave</query></search>
-    </input>
     <input type="dropdown" token="lob" searchWhenChanged="true">
       <label>Line of business</label>
       <choice value="*">All</choice>
@@ -50,15 +42,7 @@
       <fieldForValue>uhgid</fieldForValue>
       <search base="rollup"><query>| eval label=ae_name." (".uhgid.")" | sort ae_name | fields label uhgid</query></search>
     </input>
-    <input type="dropdown" token="plan" searchWhenChanged="true">
-      <label>Plan status</label>
-      <choice value="*">All</choice>
-      <choice value="Behind plan">Behind plan</choice>
-      <choice value="On plan">On plan</choice>
-      <choice value="No plan dates">No plan dates</choice>
-      <default>*</default>
-    </input>
-    <input type="link" token="tab" searchWhenChanged="true">
+    <input type="dropdown" token="tab" searchWhenChanged="true">
       <label>Section</label>
       <choice value="overview">Overview</choice>
       <choice value="cim">CIM Domains</choice>
@@ -104,17 +88,6 @@
         <title>Acquired entities</title>
         <search base="filtered"><query>| stats count</query></search>
         <option name="underLabel">in workbook or catalog</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Behind plan</title>
-        <search base="filtered"><query>| where plan_status="Behind plan" | stats count</query></search>
-        <option name="underLabel">a planned phase end has passed, phase not 100%</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
-        <option name="rangeValues">[0]</option>
       </single>
     </panel>
     <panel>
@@ -191,7 +164,7 @@
 | append [| `dc_cim_domain_rows` | where domain!="Unmapped" | stats avg(score) as a by scope tenant domain | stats avg(a) as d by scope domain | stats avg(eval(if(scope="tenant",d,null()))) as ae avg(eval(if(scope="core",d,null()))) as core | eval rows=mvappend("5|CIM domain average - AEs (%)|".round(ae,1), "6|CIM domain average - Core incl. BP legacy (%)|".round(core,1)), team="2. Normalization (CIM Command Center)", source="DC-105 snapshot (CIM Domains section)"]
 | append [| `dc_cirt_detection_status` | stats count as total, sum(eval(if(live_order>=3,1,0))) as enabled, sum(eval(if(live_order>=6,1,0))) as mapped, sum(eval(if(live_order=7,1,0))) as healthy | eval rows=mvappend("1|CIRT approved detections|".total, "2|Enabled in Splunk|".enabled, "3|Mapped to ATT&CK|".mapped, "4|Healthy now|".healthy), team="3. CIRT detections", source="dc_cirt_approved_detections + DC-43/63"]
 | append [| inputlookup dc_attack_coverage_lookup | stats count as total, sum(eval(if(coverage_state="covered",1,0))) as cov, sum(eval(if(coverage_state="NO HEALTHY COVERAGE",1,0))) as none, sum(eval(if(coverage_state="SINGLE POINT OF FAILURE",1,0))) as spof | eval rows=mvappend("5|ATT&CK techniques with a mapped detection|".total, "6|Techniques covered|".cov, "7|Techniques single point of failure|".spof, "8|Techniques with no healthy coverage|".none), team="3. CIRT detections", source="DC-62"]
-| append [| inputlookup dc_datasets_lookup | lookup dc_observed_lookup dataset_id OUTPUT last_seen | `dc_contract_state` | `dc_effective_gates` | stats count as total, sum(eval(if(isnotnull(technical_owner) AND technical_owner!="",1,0))) as owner, sum(eval(if(isnotnull(declared_tier) AND declared_tier!="" AND declared_tier!="Tier 5",1,0))) as tier, sum(eval(if(isnotnull(last_seen) AND now()-last_seen<86400,1,0))) as flowing, sum(eval(if(match(notes,"^Auto-cataloged"),1,0))) as auto, sum(eval(if(contract_scope="another tenant or Core",1,0))) as shared, sum(eval(if(gate1_source="measured",1,0))) as g1m, sum(eval(if(gate2_source="measured",1,0))) as g2m, sum(eval(if(enterprise_ready="Yes",1,0))) as ready | eval rows=mvappend("1|Datasets cataloged|".total, "2|Cataloged automatically from a SIEM contract (DC-00f)|".auto, "3|Contracted through a shared contract (another AE or Core)|".shared, "4|With a technical owner|".owner, "5|With a CDE tier (1-4)|".tier, "6|Flowing in last 24h|".flowing, "7|Normalization gate set from measured CIM coverage (DC-45)|".g1m, "8|Detection gate set from measured detections (DC-45)|".g2m, "9|Enterprise ready (all three gates done)|".ready), team="4. Data catalog", source="dc_datasets + dc_observed + DC-00f + DC-45"]
+| append [| inputlookup dc_datasets_lookup | lookup dc_observed_lookup dataset_id OUTPUT last_seen | `dc_last_seen_clean` | `dc_contract_state` | `dc_effective_gates` | stats count as total, sum(eval(if(isnotnull(technical_owner) AND technical_owner!="",1,0))) as owner, sum(eval(if(isnotnull(declared_tier) AND declared_tier!="" AND declared_tier!="Tier 5",1,0))) as tier, sum(eval(if(isnotnull(last_seen) AND now()-last_seen<86400,1,0))) as flowing, sum(eval(if(match(notes,"^Auto-cataloged"),1,0))) as auto, sum(eval(if(contract_scope="another tenant or Core",1,0))) as shared, sum(eval(if(gate1_source="measured",1,0))) as g1m, sum(eval(if(gate2_source="measured",1,0))) as g2m, sum(eval(if(enterprise_ready="Yes",1,0))) as ready | eval rows=mvappend("1|Datasets cataloged|".total, "2|Cataloged automatically from a SIEM contract (DC-00f)|".auto, "3|Contracted through a shared contract (another AE or Core)|".shared, "4|With a technical owner|".owner, "5|With a CDE tier (1-4)|".tier, "6|Flowing in last 24h|".flowing, "7|Normalization gate set from measured CIM coverage (DC-45)|".g1m, "8|Detection gate set from measured detections (DC-45)|".g2m, "9|Enterprise ready (all three gates done)|".ready), team="4. Data catalog", source="dc_datasets + dc_observed + DC-00f + DC-45"]
 | append [| inputlookup dc_requirement_coverage_lookup | where required="Yes" | stats count as total, sum(eval(if(status="GAP - REQUIRED",1,0))) as gaps, sum(eval(if(status="COVERED",1,0))) as covered | eval rows=mvappend("1|Required log-source requirements (tenant x requirement)|".total, "2|Covered|".covered, "3|Required but missing|".gaps), team="5. Federated requirements (discovery)", source="DC-60"]
 | append [| inputlookup dc_index_retention_lookup | where isnotnull(rule_id) | stats sum(eval(if(rule_id="ES_KEY",1,0))) as es, sum(eval(if(rule_id="ES_KEY" AND retention_check="Meets standard",1,0))) as es_ok, sum(eval(if(rule_id="AE_TENANT",1,0))) as ae, sum(eval(if(rule_id="AE_TENANT" AND retention_check="Meets standard",1,0))) as ae_ok, sum(eval(if(rule_id="CORE",1,0))) as core, sum(eval(if(rule_id="CORE" AND retention_check="Meets standard",1,0))) as core_ok, sum(eval(if(retention_check="BELOW STANDARD",1,0))) as below, sum(eval(if(retention_check="AT RISK - size cap",1,0))) as atrisk, sum(eval(if(retention_check IN ("REVIEW - Splunk archive","CONFIRM ARCHIVE","LONGER THAN STANDARD"),1,0))) as review | eval rows=mvappend("1|ES indexes (3 years or longer)|".es, "2|ES indexes meeting their rule|".es_ok, "3|AE tenant indexes (90 days in Splunk)|".ae, "4|AE tenant indexes meeting their rule|".ae_ok, "5|Core indexes (90 days in Splunk)|".core, "6|Core indexes meeting their rule|".core_ok, "7|Below their rule|".below, "8|At risk - size cap|".atrisk, "9|To review (archive or longer than rule)|".review), team="6. Platform retention", source="DC-104 + dc_retention_policy"]
 | mvexpand rows
@@ -226,7 +199,7 @@
         <search>
           <query><![CDATA[index=summary_datacatalog source="dc_auditor_rollup"
 | fillnull value="-" wave lob
-| search wave="$wave$" lob="$lob$" uhgid="$ae$"
+| search lob="$lob$" uhgid="$ae$"
 | eval day=relative_time(_time,"@d")
 | eventstats max(snapshot) as last_snapshot by day
 | where snapshot=last_snapshot
@@ -244,9 +217,97 @@
   </row>
 
   <!-- ============ CIM DOMAINS (v0.10.0) ============ -->
+  <!-- v0.10.2: Visibility and Detection by Domain (boss layout) -->
   <row depends="$t_cim$">
     <panel>
-      <title>CIM domain scorecard - $cim_label$</title>
+      <html>
+        <style>
+          #vd_table table td { font-size:22px; font-weight:700; text-align:center; padding:14px 6px; }
+          #vd_table table td:first-child { text-align:left; font-size:18px; }
+          #vd_table table th { font-size:14px; text-align:center; }
+          .vd_band { display:flex; gap:6px; margin:0 0 4px 0; }
+          .vd_band div { flex:1; padding:8px; color:#fff; font-weight:700; font-size:18px; text-align:center; }
+        </style>
+        <div style="background:#002677;color:#fff;padding:10px 14px;margin-bottom:6px">
+          <div style="font-size:20px;font-weight:700">Security Telemetry Coverage - Visibility and Detection by Domain (AE vs Core)</div>
+          <div style="font-size:12px">Visibility = cataloged datasets with the SIEM contract complete AND flowing (data in the last 24h). Detection = datasets whose Detection gate is Complete or Covered (CIRT detection live); "No Detection Needed" is left out. TOTAL = average of the domains that have datasets ("-" = none yet). Red under 50, amber 50-79, green 80 and up. Click a cell to list its datasets.</div>
+        </div>
+        <div class="vd_band"><div style="flex:0.55;background:transparent"></div><div style="background:#FF612B">Acquired Entities (AE)</div><div style="background:#002677">Core (Optum, incl. BP legacy)</div></div>
+      </html>
+      <table id="vd_table">
+        <search id="vd_search">
+          <query><![CDATA[| `dc_domain_vis_det`
+| where domain!="Unmapped"
+| stats count as n sum(vis) as v sum(det) as d sum(det_na) as dna by scope domain
+| eval vp=round(100*v/n,1), dp=if(n-dna>0, round(100*d/(n-dna),1), null())
+| stats max(eval(if(scope="tenant",vp,null()))) as ae_vis max(eval(if(scope="tenant",dp,null()))) as ae_det sum(eval(if(scope="tenant",n,0))) as ae_n max(eval(if(scope="core",vp,null()))) as core_vis max(eval(if(scope="core",dp,null()))) as core_det sum(eval(if(scope="core",n,0))) as core_n by domain
+| append [| makeresults | eval domain=split("Endpoint,Compute / Server,Web / Application,Cloud,Network,IAM,Email / Collaboration,Data / Database,SaaS / Business App,Security Tooling",",") | mvexpand domain | fields domain]
+| stats max(ae_vis) as ae_vis max(ae_det) as ae_det max(ae_n) as ae_n max(core_vis) as core_vis max(core_det) as core_det max(core_n) as core_n by domain
+| fillnull value=0 ae_n core_n
+| appendpipe [ stats avg(ae_vis) as ae_vis avg(ae_det) as ae_det sum(ae_n) as ae_n avg(core_vis) as core_vis avg(core_det) as core_det sum(core_n) as core_n | eval domain="TOTAL" ]
+| eval order=case(domain="TOTAL",0, domain="Endpoint",1, domain="Compute / Server",2, domain="Web / Application",3, domain="Cloud",4, domain="Network",5, domain="IAM",6, domain="Email / Collaboration",7, domain="Data / Database",8, domain="SaaS / Business App",9, domain="Security Tooling",10)
+| foreach ae_vis ae_det core_vis core_det [ eval <<FIELD>>=round('<<FIELD>>',1) ]
+| fillnull value="-" ae_vis ae_det core_vis core_det
+| sort order
+| table domain ae_vis ae_det ae_n core_vis core_det core_n
+| rename domain as "Domain", ae_vis as "AE Visibility", ae_det as "AE Detection", ae_n as "AE datasets", core_vis as "Core Visibility", core_det as "Core Detection", core_n as "Core datasets"]]></query>
+          <earliest>-1m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">cell</option>
+        <option name="rowNumbers">false</option>
+        <format type="color" field="AE Visibility"><colorPalette type="expression">case(match(value,"^-"),"#2B3033", value&lt;50,"#D41F1F", value&lt;80,"#E9A91B", value&gt;=80,"#12873A")</colorPalette></format>
+        <format type="number" field="AE Visibility"><option name="precision">1</option><option name="unit">%</option></format>
+        <format type="color" field="AE Detection"><colorPalette type="expression">case(match(value,"^-"),"#2B3033", value&lt;50,"#D41F1F", value&lt;80,"#E9A91B", value&gt;=80,"#12873A")</colorPalette></format>
+        <format type="number" field="AE Detection"><option name="precision">1</option><option name="unit">%</option></format>
+        <format type="color" field="Core Visibility"><colorPalette type="expression">case(match(value,"^-"),"#2B3033", value&lt;50,"#D41F1F", value&lt;80,"#E9A91B", value&gt;=80,"#12873A")</colorPalette></format>
+        <format type="number" field="Core Visibility"><option name="precision">1</option><option name="unit">%</option></format>
+        <format type="color" field="Core Detection"><colorPalette type="expression">case(match(value,"^-"),"#2B3033", value&lt;50,"#D41F1F", value&lt;80,"#E9A91B", value&gt;=80,"#12873A")</colorPalette></format>
+        <format type="number" field="Core Detection"><option name="precision">1</option><option name="unit">%</option></format>
+        <drilldown>
+          <condition match="$click.name2$==&quot;Domain&quot; OR $click.name2$==&quot;AE datasets&quot; OR $click.name2$==&quot;Core datasets&quot;"></condition>
+          <condition>
+            <eval token="vd_scope">if(match($click.name2|s$,"^AE"),"tenant","core")</eval>
+            <eval token="vd_scope_label">if(match($click.name2|s$,"^AE"),"AE","Core")</eval>
+            <eval token="vd_domain">if($row.Domain|s$=="TOTAL","*",$row.Domain|s$)</eval>
+            <eval token="vd_domain_label">if($row.Domain|s$=="TOTAL","all domains",$row.Domain|s$)</eval>
+          </condition>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$t_cim$,$vd_scope$">
+    <panel>
+      <title>$vd_scope_label$ - $vd_domain_label$ - datasets (what is missing for Visibility and Detection)</title>
+      <input type="link" token="vd_close">
+        <label></label>
+        <choice value="x">Close</choice>
+        <change><unset token="vd_scope"></unset><unset token="form.vd_close"></unset></change>
+      </input>
+      <table>
+        <search>
+          <query><![CDATA[| `dc_domain_vis_det`
+| search scope="$vd_scope$" domain="$vd_domain$"
+| where domain!="Unmapped"
+| eval missing=mvappend(if(siem_done=0,"SIEM contract (".siem_status.")",null()), if(flowing=0,"Not flowing in 24h",null()), if(det=0 AND det_na=0,"CIRT detection (".coalesce(nullif(gate2_detection,""),"not started").")",null()))
+| eval missing=coalesce(mvjoin(missing,"; "),"Complete"), last_seen=strftime(last_seen,"%Y-%m-%d %H:%M")
+| eval sort_key=if(missing="Complete",1,0)
+| sort sort_key domain tenant sourcetype
+| table domain tenant index sourcetype siem_status last_seen gate2_detection missing
+| rename domain as "Domain", tenant as "Tenant", index as "Index", sourcetype as "Sourcetype", siem_status as "SIEM contract", last_seen as "Last seen", gate2_detection as "Detection gate", missing as "Missing"]]></query>
+          <earliest>-1m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="count">20</option>
+        <option name="wrap">true</option>
+        <format type="color" field="Missing"><colorPalette type="map">{"Complete":#53A051}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
+  <row depends="$t_cim$">
+    <panel>
+      <title>CIM field coverage - $cim_label$</title>
       <input type="dropdown" token="cim_filter" searchWhenChanged="true">
         <label>Tenant</label>
         <choice value="scope=&quot;tenant&quot;">All AEs</choice>
@@ -341,159 +402,6 @@
   </row>
   <row depends="$t_cim$">
     <panel>
-      <single>
-        <title>Endpoint</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Endpoint" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_endpoint">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_endpoint$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Cloud</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Cloud" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_cloud">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_cloud$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>IAM</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="IAM" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_iam">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_iam$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Network</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Network" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_network">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_network$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-  </row>
-  <row depends="$t_cim$">
-    <panel>
-      <single>
-        <title>Email</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Email" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_email">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_email$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Data Access</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Data Access" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_data_access">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_data_access$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>SaaS/App</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="SaaS/App" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_saas_app">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_saas_app$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Security Alerts</title>
-        <search base="cim_rows">
-          <query>| search $cim_filter$ | where domain="Security Alerts" | stats avg(score) as a sum(unscored) as u count as n by tenant | stats avg(a) as pct sum(u) as u sum(n) as n | fillnull value=0 u n | eval pct=round(pct,1)</query>
-          <done><set token="u_security_alerts">$result.u$ of $result.n$ sourcetypes not scored</set></done>
-        </search>
-        <option name="underLabel">$u_security_alerts$</option>
-        <option name="unit">%</option>
-        <option name="numberPrecision">0.0</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
-        <option name="rangeValues">[49.99,79.99]</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-      </single>
-    </panel>
-  </row>
-  <row depends="$t_cim$">
-    <panel>
-      <title>Domain scorecard - AEs vs Core (all tenants; the AVERAGE row is the total at the top)</title>
-      <table>
-        <search base="cim_rows"><query><![CDATA[| where domain!="Unmapped"
-| stats avg(score) as a sum(unscored) as u count as n by scope tenant domain
-| stats avg(eval(if(scope="tenant",a,null()))) as ae_pct dc(eval(if(scope="tenant",tenant,null()))) as aes sum(eval(if(scope="tenant",n,0))) as ae_st sum(eval(if(scope="tenant",u,0))) as ae_u avg(eval(if(scope="core",a,null()))) as core_pct sum(eval(if(scope="core",n,0))) as core_st sum(eval(if(scope="core",u,0))) as core_u by domain
-| appendpipe [ stats avg(ae_pct) as ae_pct sum(ae_st) as ae_st sum(ae_u) as ae_u avg(core_pct) as core_pct sum(core_st) as core_st sum(core_u) as core_u | eval domain="AVERAGE (all domains)" ]
-| eval order=case(domain="AVERAGE (all domains)",0, domain="Endpoint",1, domain="Cloud",2, domain="IAM",3, domain="Network",4, domain="Email",5, domain="Data Access",6, domain="SaaS/App",7, domain="Security Alerts",8, 1=1,9)
-| eval ae_pct=round(ae_pct,1), core_pct=round(core_pct,1)
-| fillnull value="-" ae_pct core_pct aes
-| sort order
-| table domain ae_pct aes ae_st ae_u core_pct core_st core_u
-| rename domain as "Domain", ae_pct as "AE average %", aes as "AEs", ae_st as "AE sourcetypes", ae_u as "AE not scored", core_pct as "Core average % (incl. BP)", core_st as "Core sourcetypes", core_u as "Core not scored"]]></query></search>
-        <option name="count">10</option>
-        <option name="drilldown">none</option>
-        <format type="color" field="AE average %"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="Core average % (incl. BP)"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-      </table>
-    </panel>
-  </row>
-  <row depends="$t_cim$">
-    <panel>
       <title>AE x Domain matrix - $cim_label$ ("-" = no data in that domain; click a cell)</title>
       <table>
         <search base="cim_rows"><query><![CDATA[| search $cim_filter$
@@ -505,21 +413,23 @@
 | xyseries key domain pct
 | fields - zz_unmapped
 | eval parts=split(key,"|"), Tenant=mvindex(parts,0), Overall=tonumber(mvindex(parts,1)), Sourcetypes=tonumber(mvindex(parts,2)), "Not scored"=tonumber(mvindex(parts,3)), "Unmapped ST"=tonumber(mvindex(parts,4))
-| fillnull value="-" Overall Endpoint Cloud IAM Network Email "Data Access" "SaaS/App" "Security Alerts"
+| fillnull value="-" Overall Endpoint "Compute / Server" "Web / Application" Cloud Network IAM "Email / Collaboration" "Data / Database" "SaaS / Business App" "Security Tooling"
 | eval sort_key=case(Tenant="Core",0, Tenant="BP (legacy)",1, 1=1,2)
 | sort sort_key Tenant
-| table Tenant Overall Endpoint Cloud IAM Network Email "Data Access" "SaaS/App" "Security Alerts" Sourcetypes "Not scored" "Unmapped ST"]]></query></search>
+| table Tenant Overall Endpoint "Compute / Server" "Web / Application" Cloud Network IAM "Email / Collaboration" "Data / Database" "SaaS / Business App" "Security Tooling" Sourcetypes "Not scored" "Unmapped ST"]]></query></search>
         <option name="count">60</option>
         <option name="drilldown">cell</option>
         <format type="color" field="Overall"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
         <format type="color" field="Endpoint"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Compute / Server"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Web / Application"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
         <format type="color" field="Cloud"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="IAM"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
         <format type="color" field="Network"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="Email"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="Data Access"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="SaaS/App"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
-        <format type="color" field="Security Alerts"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="IAM"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Email / Collaboration"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Data / Database"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="SaaS / Business App"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Security Tooling"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
         <drilldown>
           <set token="d_tenant">$row.Tenant$</set>
           <eval token="d_domain">case($click.name2|s$=="Unmapped ST","Unmapped", $click.name2|s$=="Tenant" OR $click.name2|s$=="Overall" OR $click.name2|s$=="Sourcetypes" OR $click.name2|s$=="Not scored","*", 1==1,$click.name2|s$)</eval>
@@ -673,7 +583,7 @@
         <search>
           <query><![CDATA[| `dc_auditor_rollup`
 | fillnull value="-" wave lob
-| search wave="$wave$" lob="$lob$" uhgid="$ae$"
+| search lob="$lob$" uhgid="$ae$"
 | eval finding=mvappend(
     if(wave_check!="", "Wave differs between workbook sheets: ".wave_check, null()),
     if(tracked_by="workbook only", "In the auditor workbook but no datasets in the catalog", null()),
@@ -948,8 +858,8 @@
             <li><b>CIM fully onboarded %</b> - the AE's sourcetypes in the "Fully onboarded" status on the latest CIM Command Center snapshot.</li>
             <li><b>Overall %</b> - the average of Discovery, Ingest, Normalize, Detection and SOC. The workbook's Overall also averages Monitoring Live, which Splunk cannot measure, so expect the two to differ.</li>
             <li><b>Retention check</b> - each index's settings (DC-104, daily) against its rule in <code>dc_retention_policy</code>. <b>ES_KEY</b> (every Enterprise Security index: notable, risk, threat_activity, cim_modactions, audit_summary, ueba and the rest): kept in Splunk 3 years or longer. <b>AE_TENANT</b> (sec_*_uhgid-NNNNNN) and <b>CORE</b> (sec_*_core): 90 days hot in Splunk with no Splunk archive; edge processors send the long-term copy to AWS S3, which Splunk cannot see. <b>AT RISK - size cap</b>: 90% or more of the size limit and the oldest event is younger than the retention, so data is leaving by size. <b>REVIEW - Splunk archive</b>: a Splunk archive is set on an index whose long-term copy belongs in S3. <b>LONGER THAN STANDARD</b>: searchable longer than the rule (a cost question, not a gap). <b>No rule</b>: no rule matches the index name yet.</li>
-            <li><b>CIM Domains</b> - every tenant x index x sourcetype on the DC-105 CIM recon snapshot (06:15 and 18:15), placed in a domain by its index family (<code>dc_cim_domain_map</code> macro): Endpoint (edr, os, virtualization, appcontrol), Cloud (aws, azure, gcp, cspm), IAM (auth), Network (firewall, traffic, dns, vpn, proxy, ndr, loadbalancer), Email, Data Access (database_access, storage_access, dlp, kms), SaaS/App (saas, waf, app) and Security Alerts (alerts). A domain % is the average best CIM coverage score (DC-101a-m) of a tenant's sourcetypes in the domain, averaged across tenants; sourcetypes in no scored model count as 0. The Overall and AVERAGE figures are the average of the domain figures. Unmapped (indexes outside the naming standard) is listed but not averaged. <b>Core</b> includes the legacy <code>_bp</code> indexes, shown as their own BP (legacy) row until they move to UHGID indexes. DC-106 saves the figures daily for the trend and week-over-week views. Data_Access and DLP are scored unaccelerated (DC-101l/m) on the Data Access indexes only.</li>
-            <li><b>Behind plan</b> - a phase's planned end date (workbook timeline, on-prem path) has passed and the phase is below 100%.</li>
+            <li><b>Visibility and Detection by Domain</b> (top of CIM Domains) - every cataloged dataset (dc_datasets) placed in a domain by its index (<code>dc_domain_vis_det</code> macro). Visibility = SIEM contract complete (contract master notified) AND data seen in the last 24 hours (DC-01). Detection = Detection gate Complete or Covered (DC-45 measured, else the seed); datasets marked No Detection Needed are left out of the Detection denominator. AE = UHGID indexes, Core = _core and legacy _bp indexes. TOTAL averages the domains that have datasets; Unmapped datasets are not shown.</li>
+            <li><b>CIM Domains</b> - every tenant x index x sourcetype on the DC-105 CIM recon snapshot (06:15 and 18:15), placed in a domain by its index family (<code>dc_cim_domain_map</code> macro): Endpoint (edr, appcontrol, printer), Compute / Server (os, virtualization), Web / Application (waf, app, weblogs, api, cicd_registry), Cloud (aws, azure, gcp, cspm, oci, xspm), Network (firewall, traffic, dns, vpn, proxy, ndr, loadbalancer, netflow, dhcp, nsis), IAM (auth, cert, badge), Email / Collaboration (email), Data / Database (database_access, storage_access, dlp, kms), SaaS / Business App (saas) and Security Tooling (alerts, deception, threatintel, threat, and any vuln or scan family). sec_edr and sec_os carry both workstations and servers; they are split by family only. A domain % is the average best CIM coverage score (DC-101a-m) of a tenant's sourcetypes in the domain, averaged across tenants; sourcetypes in no scored model count as 0. The Overall and AVERAGE figures are the average of the domain figures. Unmapped (indexes outside the naming standard) is listed but not averaged. <b>Core</b> includes the legacy <code>_bp</code> indexes, shown as their own BP (legacy) row until they move to UHGID indexes. DC-106 saves the figures daily for the trend and week-over-week views. Data_Access and DLP are scored unaccelerated (DC-101l/m) on the Data Access indexes only.</li>
           </ul>
           <p>Workbook figures are a point-in-time copy (see "Workbook as of"). To refresh them, regenerate <code>lookups/dc_ae_program_seed.csv</code> from the workbook, or turn on the <code>auditor_program</code> GitHub pull.</p>
         </div>
