@@ -1,4 +1,4 @@
-# Cyber Data & Detection Catalog - v0.10.0
+# Cyber Data & Detection Catalog - v0.10.3
 
 Install: copy `cyber_data_catalog/` to `$SPLUNK_HOME/etc/apps/` and restart, or
 upload the tarball via Apps -> Manage Apps -> Install app from file.
@@ -14,7 +14,9 @@ On a fresh install, review the macros below before the first scheduled run.
 | `dc_local_environment` | **Per Splunk instance.** Set to `legacy_<site>` on old sites, `saas2` on the target. |
 | `dc_cost_per_gb` | Your contracted $/GB/year. Ships as 0.08, a placeholder - confirm before sharing cost figures. |
 | `dc_index_family` | Derives index family + scope from the ESRO naming standard. |
-| `dc_cim_domain_map` | Places each index family in a CIM domain (Endpoint, Cloud, IAM, Network, Email, Data Access, SaaS/App, Security Alerts) for the Auditor CIM Domains section. Edit the `case()` when a new family is added. |
+| `dc_cim_domain_map` | Places each index family in one of 10 domains (Endpoint, Compute / Server, Web / Application, Cloud, Network, IAM, Email / Collaboration, Data / Database, SaaS / Business App, Security Tooling) for the Auditor CIM Domains section. Edit the `case()` when a new family is added; anything else is Unmapped and listed on Data Quality. |
+| `dc_last_seen_clean` | After a `dc_observed_lookup` lookup: keeps the newest `last_seen` that is not in the future. |
+| `dc_domain_vis_det` | One row per dataset with its domain, Visibility (SIEM contract complete and flowing) and Detection (Detection gate) flags. |
 | `dc_data_access_indexes` | Indexes DC-101l/m read while the Data_Access and DLP models are not accelerated. |
 
 ## Load order
@@ -212,6 +214,31 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 ```
 
 ## Changelog
+### 0.10.3
+Ten domains. `dc_cim_domain_map` now places index families in Endpoint (edr, appcontrol, printer), Compute / Server
+(os, virtualization), Web / Application (waf, app, weblogs, api, cicd_registry), Cloud (aws, azure, gcp, cspm, oci,
+xspm), Network (firewall, traffic, dns, vpn, proxy, ndr, loadbalancer, netflow, dhcp, nsis), IAM (auth, cert, badge),
+Email / Collaboration (email), Data / Database (database_access, storage_access, dlp, kms), SaaS / Business App (saas)
+and Security Tooling (alerts, deception, threatintel, threat, and any future vuln or scan family). sec_edr and sec_os
+carry both workstations and servers and are split by family only. sec_other and sec_deleteme stay Unmapped.
+DC-106 snapshots taken before this release use the old 8 domain names, so the trend switches names at the change.
+The Auditor table, matrix and trend and the Detection Health Field Check domain filter use the 10 domains.
+
+### 0.10.2
+- Auditor CIM Domains opens with **Visibility and Detection by Domain**, AE vs Core: Visibility = datasets with the
+  SIEM contract complete and flowing in the last 24 hours; Detection = Detection gate Complete or Covered (No
+  Detection Needed left out). TOTAL averages the domains that have datasets. Click a cell for its datasets and what
+  each is missing. Replaces the CIM domain tiles and the AE vs Core CIM table. New macro `dc_domain_vis_det`.
+
+### 0.10.1
+- Datasets flowing read 0: `dc_observed` held a second, stale row per dataset (old feed_id-keyed rows) and a
+  future-dated row, so `last_seen` came back multivalue. DC-38c removes those rows; new macro `dc_last_seen_clean`
+  keeps the newest non-future value, used in `dc_auditor_rollup` and the Overview team scorecard.
+- DC-01: one tstats pass grouped by hour; events_12h is summed from the last 12 hourly buckets. The old second
+  tstats in an append subsearch hit the 60-second subsearch limit and undercounted events_12h. hosts_24h is now
+  the busiest hour host count.
+- Auditor: Behind plan tile and the Wave and Plan filters removed; the Section picker is a dropdown.
+
 ### 0.10.0
 CIM domain scorecard for the Auditor rollup, CIM field check for CIRT, Data_Access and DLP scoring.
 
