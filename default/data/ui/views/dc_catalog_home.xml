@@ -6,6 +6,7 @@
        these, so changing a filter does not re-read the collections. -->
   <search id="catalog">
     <query>| inputlookup dc_datasets_lookup
+| eval domain=if(isnull(domain) OR domain="","(none)",domain), declared_tier=if(isnull(declared_tier) OR declared_tier="","(none)",declared_tier)
 | `dc_contract_state`
 | `dc_effective_gates`
 | lookup dc_observed_lookup dataset_id OUTPUT last_seen events_24h

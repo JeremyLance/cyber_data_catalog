@@ -1,393 +1,20 @@
 <form script="dc_table_export.js" version="1.1" theme="dark">
   <label>CIM Coverage Command Center</label>
-  <description>SIEM validation view: every sourcetype a tenant sends, whether it is contracted and cataloged, and how well it is CIM-normalized. Open the "How to read this" tab for what the flags and percentages mean.</description>
+  <description>SIEM validation view: every sourcetype a tenant sends, whether it is contracted and cataloged, and how well it is CIM-normalized. Pick a Section at the top: Sourcetype reconciliation, SIEM contracts and CDE, CIM field coverage (CIM-ready matrix and CIM Field Check), or How to read this.</description>
 
   <init>
+    <set token="cim_label">All AEs</set>
+    <set token="d_domain_label">all domains</set>
+    <set token="fc_note">Pick a sourcetype to start.</set>
+    <set token="fc_empty"> </set>
     <set token="tab_recon">true</set>
+    <set token="check_filter">*</set>
+    <set token="extra_filter">*</set>
   </init>
 
   <fieldset submitButton="true">
-    <input type="dropdown" token="index_filter">
-      <label>Tenant</label>
-      <choice value="sec_*">All tenants</choice>
-      <default>sec_*</default>
-      <fieldForLabel>label</fieldForLabel>
-      <fieldForValue>index_pattern</fieldForValue>
-      <search>
-        <query>| inputlookup dc_datasets_lookup
-| stats first(ae_name) as ae_name by uhgid
-| eval index_pattern=if(uhgid="core","sec_*_core","sec_*_".uhgid), label=ae_name." (".uhgid.")"
-| sort ae_name</query>
-      </search>
-    </input>
-    <input type="text" token="sourcetype_filter">
-      <label>Sourcetype pattern</label>
-      <default>*</default>
-    </input>
-    <input type="dropdown" token="stage_filter" searchWhenChanged="true">
-      <label>Stage (reconciliation table)</label>
-      <choice value="*">All stages</choice>
-      <choice value="Contract complete">Contract complete</choice>
-      <choice value="Needs contract">Needs contract</choice>
-      <default>*</default>
-    </input>
-    <input type="dropdown" token="status_filter" searchWhenChanged="true">
-      <label>Status (reconciliation table)</label>
-      <choice value="*">All statuses</choice>
-      <choice value="Malformed or rejected">Malformed or rejected</choice>
-      <choice value="Ingested - no contract">Ingested - no contract</choice>
-      <choice value="Contracted - no data seen">Contracted - no data seen</choice>
-      <choice value="CIM normalization gap">CIM normalization gap</choice>
-      <choice value="Awaiting CDE approval">Awaiting CDE approval</choice>
-      <choice value="Fully onboarded">Fully onboarded</choice>
-      <default>*</default>
-    </input>
-  </fieldset>
-
-  <!-- ====================================================
-       RECONCILIATION BASE SEARCH (v0.8.0: reads the DC-105 snapshot)
-       Every sourcetype seen in the last 7 days PLUS every
-       sourcetype in the contract master for the tenant, so
-       gaps show in both directions.
-       ==================================================== -->
-  <search id="recon">
-    <query>| inputlookup dc_cim_recon_snapshot.csv
-| search index=$index_filter$ sourcetype=$sourcetype_filter$</query>
-    <earliest>-1m</earliest>
-    <latest>now</latest>
-    <done>
-      <set token="recon_asof">$result.snapshot_time$</set>
-    </done>
-  </search>
-
-  <!-- ====================================================
-       EXECUTIVE SUMMARY (v0.6.2)
-       Complete = a SIEM contract exists for this tenant + sourcetype.
-       Contracts complete + Needs contract = Sourcetypes tracked. Each stage's
-       status tiles add up to that stage's headline tile.
-       Click a tile to list its sourcetypes on the reconciliation tab.
-       ==================================================== -->
-  <row>
-    <panel>
-      <html>
-        <p style="margin:0">Each count is one sourcetype in one tenant index, seen in the last 7 days or listed in the contract master. <b>Contracts complete</b> means a SIEM contract exists for this tenant and sourcetype. <b>Needs contract</b> is the remaining work. Each sourcetype has exactly one status, so each row of tiles adds up to its headline tile. <i>Snapshot refreshed twice a day (06:15 and 18:15), last refreshed $recon_asof$.</i></p>
-      </html>
-    </panel>
-  </row>
-  <row>
-    <panel>
-      <single>
-        <title>Sourcetypes tracked</title>
-        <search base="recon"><query>| stats count</query></search>
-        <drilldown>
-          <set token="form.status_filter">*</set>
-          <set token="status_filter">*</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Contracts complete</title>
-        <search base="recon"><query>| where stage="Contract complete" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0x53a051"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">*</set>
-          <set token="status_filter">*</set>
-          <set token="form.stage_filter">Contract complete</set>
-          <set token="stage_filter">Contract complete</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Needs contract (remaining work)</title>
-        <search base="recon"><query>| where stage="Needs contract" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">*</set>
-          <set token="status_filter">*</set>
-          <set token="form.stage_filter">Needs contract</set>
-          <set token="stage_filter">Needs contract</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>% with a contract</title>
-        <search base="recon"><query>| stats count(eval(stage="Contract complete")) as done, count as total | eval pct=if(total=0,0,round(done/total*100,1)) | fields pct</query></search>
-        <option name="unit">%</option>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-        <option name="rangeValues">[50,80]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">*</set>
-          <set token="status_filter">*</set>
-          <set token="form.stage_filter">Contract complete</set>
-          <set token="stage_filter">Contract complete</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-  </row>
-  <row>
-    <panel>
-      <html>
-        <p style="margin:0"><b>Needs contract</b> - why each sourcetype has no contract yet - none for this tenant, another AE or Core (adds up to Needs contract):</p>
-      </html>
-    </panel>
-  </row>
-  <row>
-    <panel>
-      <single>
-        <title>Malformed or rejected</title>
-        <search base="recon"><query>| where status_bucket="Malformed or rejected" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xaf575a"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">Malformed or rejected</set>
-          <set token="status_filter">Malformed or rejected</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Ingested - no contract</title>
-        <search base="recon"><query>| where status_bucket="Ingested - no contract" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">Ingested - no contract</set>
-          <set token="status_filter">Ingested - no contract</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-  </row>
-  <row>
-    <panel>
-      <html>
-        <p style="margin:0"><b>Contracts complete</b> - what is left after the contract, worked left to right (adds up to Contracts complete):</p>
-      </html>
-    </panel>
-  </row>
-  <row>
-    <panel>
-      <single>
-        <title>Contracted - no data seen</title>
-        <search base="recon"><query>| where status_bucket="Contracted - no data seen" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0x006d9c"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">Contracted - no data seen</set>
-          <set token="status_filter">Contracted - no data seen</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Cataloged automatically</title>
-        <search><query>| inputlookup dc_datasets_lookup | where match(notes,"^Auto-cataloged") | stats count</query><earliest>-1m</earliest></search>
-        <option name="underLabel">contracted (own or shared), flowing datasets added by DC-00f</option>
-        <option name="colorMode">none</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>CIM normalization gap</title>
-        <search base="recon"><query>| where status_bucket="CIM normalization gap" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0x00a4a6"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">CIM normalization gap</set>
-          <set token="status_filter">CIM normalization gap</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Awaiting CDE approval</title>
-        <search base="recon"><query>| where status_bucket="Awaiting CDE approval" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0x9cc65d"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">Awaiting CDE approval</set>
-          <set token="status_filter">Awaiting CDE approval</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Fully onboarded</title>
-        <search base="recon"><query>| where status_bucket="Fully onboarded" | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0x53a051"]</option>
-        <option name="rangeValues">[0]</option>
-        <option name="useColors">1</option>
-        <drilldown>
-          <set token="form.status_filter">Fully onboarded</set>
-          <set token="status_filter">Fully onboarded</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </single>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <title>Status summary - who owns the next step</title>
-      <table>
-        <search base="recon"><query>| stats count by stage bucket_order status_bucket owner next_step
-| eventstats sum(count) as total
-| eval pct_of_total=round(count/total*100,1)."%"
-| sort bucket_order
-| table stage status_bucket count pct_of_total owner next_step</query></search>
-        <option name="count">10</option>
-        <option name="drilldown">row</option>
-        <format type="color" field="status_bucket">
-          <colorPalette type="map">{"Malformed or rejected":#af575a, "Ingested - no contract":#dc4e41, "Contracted - no data seen":#006d9c, "CIM normalization gap":#00a4a6, "Awaiting CDE approval":#9cc65d, "Fully onboarded":#53a051}</colorPalette>
-        </format>
-        <format type="color" field="stage">
-          <colorPalette type="map">{"Contract complete":#53A051,"Needs contract":#DC4E41}</colorPalette>
-        </format>
-        <drilldown>
-          <set token="form.status_filter">$row.status_bucket$</set>
-          <set token="status_filter">$row.status_bucket$</set>
-          <set token="form.stage_filter">*</set>
-          <set token="stage_filter">*</set>
-          <set token="form.tab">recon</set>
-          <set token="tab_recon">true</set>
-          <unset token="tab_contracts"></unset>
-          <unset token="tab_cim"></unset>
-          <unset token="tab_help"></unset>
-        </drilldown>
-      </table>
-    </panel>
-    <panel>
-      <title>Progress by tenant (top 25 by sourcetypes tracked)</title>
-      <chart>
-        <search base="recon"><query>| eval tenant=coalesce(ae_name,uhgid)
-| chart count over tenant by status_bucket
-| addtotals fieldname=_total
-| sort - _total
-| head 25
-| table tenant "Fully onboarded" "Awaiting CDE approval" "CIM normalization gap" "Contracted - no data seen" "Ingested - no contract" "Malformed or rejected"</query></search>
-        <option name="charting.chart">bar</option>
-        <option name="charting.chart.stackMode">stacked</option>
-        <option name="charting.legend.placement">bottom</option>
-        <option name="charting.fieldColors">{"Malformed or rejected":0xaf575a, "Ingested - no contract":0xdc4e41, "Contracted - no data seen":0x006d9c, "CIM normalization gap":0x00a4a6, "Awaiting CDE approval":0x9cc65d, "Fully onboarded":0x53a051}</option>
-        <option name="height">400</option>
-      </chart>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <title>Progress over time - contracts complete vs needs contract (daily snapshot from DC-102; uses the tenant filter only)</title>
-      <chart>
-        <search>
-          <query>index=summary_datacatalog source="dc_cim_progress" stage=*
-| eval f="$index_filter$"
-| where f="sec_*" OR f=="sec_*_".uhgid
-| eval day=relative_time(_time,"@d")
-| eventstats max(snapshot) as last_snapshot by day
-| where snapshot=last_snapshot
-| eval _time=day
-| timechart span=1d sum(count) by stage
-| table _time "Contract complete" "Needs contract"</query>
-          <earliest>-90d@d</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="charting.chart">column</option>
-        <option name="charting.chart.stackMode">stacked</option>
-        <option name="charting.legend.placement">bottom</option>
-        <option name="charting.fieldColors">{"Contract complete":0x53a051, "Needs contract":0xdc4e41}</option>
-        <option name="charting.axisTitleX.visibility">collapsed</option>
-      </chart>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <input type="link" token="tab" searchWhenChanged="true">
-        <label></label>
+    <input type="dropdown" token="tab" searchWhenChanged="true">
+        <label>Section</label>
         <choice value="recon">Sourcetype reconciliation</choice>
         <choice value="contracts">SIEM contracts and CDE</choice>
         <choice value="cim">CIM field coverage</choice>
@@ -420,8 +47,564 @@
           </condition>
         </change>
       </input>
+    <input type="dropdown" token="index_filter">
+      <label>Tenant</label>
+      <choice value="sec_*">All tenants</choice>
+      <default>sec_*</default>
+      <fieldForLabel>label</fieldForLabel>
+      <fieldForValue>index_pattern</fieldForValue>
+      <search>
+        <query>| inputlookup dc_datasets_lookup
+| stats first(ae_name) as ae_name by uhgid
+| eval index_pattern=if(uhgid="core","sec_*_core","sec_*_".uhgid), label=ae_name." (".uhgid.")"
+| sort ae_name</query>
+      </search>
+    </input>
+    <input type="text" token="sourcetype_filter">
+      <label>Sourcetype pattern</label>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="stage_filter" searchWhenChanged="true">
+      <label>Stage (reconciliation table)</label>
+      <choice value="*">All stages</choice>
+      <choice value="Contract complete">Contract complete</choice>
+      <choice value="Needs contract">Needs contract</choice>
+      <choice value="Remove from platform">Remove from platform</choice>
+      <default>*</default>
+          <change>
+        <set token="check_filter">*</set>
+        <set token="extra_filter">*</set>
+      </change>
+    </input>
+    <input type="dropdown" token="status_filter" searchWhenChanged="true">
+      <label>Status (reconciliation table)</label>
+      <choice value="*">All statuses</choice>
+      <choice value="Malformed or rejected">Malformed or rejected</choice>
+      <choice value="Ingested - no contract">Ingested - no contract</choice>
+      <choice value="Contracted - no data seen">Contracted - no data seen</choice>
+      <choice value="CIM normalization gap">CIM normalization gap</choice>
+      <choice value="Awaiting CDE approval">Awaiting CDE approval</choice>
+      <choice value="Fully onboarded">Fully onboarded</choice>
+      <default>*</default>
+          <change>
+        <set token="check_filter">*</set>
+        <set token="extra_filter">*</set>
+      </change>
+    </input>
+  </fieldset>
+
+  <!-- ====================================================
+       RECONCILIATION BASE SEARCH (v0.8.0: reads the DC-105 snapshot)
+       Every sourcetype seen in the last 7 days PLUS every
+       sourcetype in the contract master for the tenant, so
+       gaps show in both directions.
+       ==================================================== -->
+  <search id="cim_rows">
+    <query>| `dc_cim_domain_rows`</query>
+    <earliest>-1m</earliest>
+    <latest>now</latest>
+  </search>
+  <!-- ============ CIM FIELD CHECK (moved from Detection Health) (v0.10.0) ============ -->
+  <!-- Picks the best scored model for the chosen sourcetype (DC-101a-m scorecard). -->
+  <search id="fc_pick">
+    <query><![CDATA[| inputlookup dc_cim_coverage_scorecard_lookup
+| where sourcetype="$fc_st$"
+| stats max(coverage_score) as s by domain
+| sort - s
+| head 1
+| lookup dc_cim_model_fields model as domain OUTPUT root
+| eval dm=domain." ".mvindex(root,0), s=round(s,1)]]></query>
+    <earliest>-1m</earliest>
+    <done>
+      <condition match="'job.resultCount' == 0">
+        <set token="fc_note">$fc_st$ is not in any scored CIM model (DC-101a-m). Map it to CIM (tags and field aliases) or review it for reject. You can still pick a model to test it against.</set>
+      </condition>
+      <condition>
+        <set token="form.fc_dm">$result.dm$</set>
+        <set token="fc_note">Best scored model for $fc_st$: $result.domain$ ($result.s$% on the DC-101 scorecard). Pick another model to compare.</set>
+      </condition>
+    </done>
+  </search>
+  <search id="fc_parse">
+    <query>| makeresults | eval v="$fc_dm$" | eval m=mvindex(split(v," "),0), r=mvindex(split(v," "),1) | table m r</query>
+    <done>
+      <set token="fc_model">$result.m$</set>
+      <set token="fc_root">$result.r$</set>
+    </done>
+  </search>
+  <!-- One sample of up to 5,000 events of the sourcetype through the data model: % of events with a real value per field. -->
+  <search id="fc_base">
+    <query><![CDATA[| datamodel $fc_dm$ search
+| search sourcetype="$fc_st$"
+| head 5000
+| fields $fc_root$.*
+| rename $fc_root$.* as dm_*
+| foreach dm_* [ eval <<FIELD>>=if(isnull(mvfind('<<FIELD>>',"^(?!unknown$$).+")), null(), 1) ]
+| stats count as total count(dm_*) as dm_*
+| eval x=total
+| fields - total
+| untable x field has
+| rename x as total
+| eval field=replace(field,"^dm_",""), pct=round(100*has/total,1), model="$fc_model$"
+| where NOT match(field,"^(tag|is_|_)")
+| lookup dc_cim_model_fields model field OUTPUT weight
+| eval weighted=if(isnotnull(weight),"yes","no")]]></query>
+    <earliest>$fc_time.earliest$</earliest>
+    <latest>$fc_time.latest$</latest>
+    <done>
+      <condition match="'job.resultCount' == 0">
+        <set token="fc_empty">No $fc_st$ events reached $fc_model$ in this window. Either the sourcetype is not tagged for this model or no events arrived; widen the window or pick another model.</set>
+      </condition>
+      <condition>
+        <set token="fc_empty"> </set>
+      </condition>
+    </done>
+  </search>
+
+  <search id="recon">
+    <query>| inputlookup dc_cim_recon_snapshot.csv
+| search index=$index_filter$ sourcetype=$sourcetype_filter$</query>
+    <earliest>-1m</earliest>
+    <latest>now</latest>
+    <done>
+      <set token="recon_asof">$result.snapshot_time$</set>
+    </done>
+  </search>
+
+  <!-- ====================================================
+       EXECUTIVE SUMMARY (v0.6.2)
+       Complete = a SIEM contract exists for this tenant + sourcetype.
+       Contracts complete + Needs contract = Sourcetypes tracked. Each stage's
+       status tiles add up to that stage's headline tile.
+       Click a tile to list its sourcetypes on the reconciliation tab.
+       ==================================================== -->
+  <row depends="$tab_recon$">
+    <panel>
+      <html>
+        <p style="margin:0">Each count is one sourcetype in one tenant index, seen in the last 7 days or listed in the contract master. <b>Contracts complete</b> means a SIEM contract covers this tenant and sourcetype - its own, or shared from another AE or Core. <b>Needs contract</b> is the remaining work. Malformed and rejected sourcetypes are not security telemetry: they are left out of every count and percentage here and tracked separately in <b>Remove from platform</b> below. Each sourcetype has exactly one status, so each row of tiles adds up to its headline tile. <b>Why two percentages:</b> the Browse page (and the cataloged-datasets tile here) measures only datasets already in the catalog; the all-sourcetypes tile also counts everything flowing that is not cataloged yet, mostly "Ingested - no contract", so it is lower until those get contracts. <i>Snapshot refreshed twice a day (06:15 and 18:15), last refreshed $recon_asof$.</i></p>
+      </html>
     </panel>
   </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Sourcetypes tracked</title>
+        <search base="recon"><query>| where stage!="Remove from platform" | stats count</query></search>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Contracts complete</title>
+        <search base="recon"><query>| where stage="Contract complete" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x53a051"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Contract complete</set>
+          <set token="stage_filter">Contract complete</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Needs contract (remaining work)</title>
+        <search base="recon"><query>| where stage="Needs contract" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Needs contract</set>
+          <set token="stage_filter">Needs contract</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>% of all sourcetypes with a contract</title>
+        <search base="recon"><query>| where stage!="Remove from platform" | stats count(eval(stage="Contract complete")) as done, count as total | eval pct=if(total=0,0,round(done/total*100,1)) | fields pct</query></search>
+        <option name="underLabel">every security index x sourcetype seen or contracted, incl. uncataloged</option>
+        <option name="unit">%</option>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+        <option name="rangeValues">[50,80]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Contract complete</set>
+          <set token="stage_filter">Contract complete</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>% of cataloged datasets with a contract</title>
+        <search><query>| inputlookup dc_datasets_lookup | where status="active" | search index=$index_filter|s$ sourcetype=$sourcetype_filter|s$ | `dc_contract_state` | eval c=if(siem_status="SIEM complete",1,0) | stats sum(c) as ok, count as total | eval pct=if(total=0,0,round(ok/total*100,1)) | fields pct</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="underLabel">same as Browse page: cataloged datasets only</option>
+        <option name="unit">%</option>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+        <option name="rangeValues">[50,80]</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <html>
+        <p style="margin:0"><b>Needs contract</b> - This is data arriving in Splunk that hasn't been cataloged or contracted. We're receiving it, but there's no agreement yet on who owns it, what it's for, or how it's used for detection. Each one is either a contract to create or a feed to turn off.</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Ingested - no contract</title>
+        <search base="recon"><query>| where status_bucket="Ingested - no contract" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Ingested - no contract</set>
+          <set token="status_filter">Ingested - no contract</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <html>
+        <p style="margin:0"><b>Contracts complete</b> - what is left after the contract, worked left to right (adds up to Contracts complete):</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Contracted - no data seen</title>
+        <search base="recon"><query>| where status_bucket="Contracted - no data seen" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x006d9c"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Contracted - no data seen</set>
+          <set token="status_filter">Contracted - no data seen</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>CIM normalization gap</title>
+        <search base="recon"><query>| where status_bucket="CIM normalization gap" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x00a4a6"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">CIM normalization gap</set>
+          <set token="status_filter">CIM normalization gap</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Awaiting CDE approval</title>
+        <search base="recon"><query>| where status_bucket="Awaiting CDE approval" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x9cc65d"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Awaiting CDE approval</set>
+          <set token="status_filter">Awaiting CDE approval</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Fully onboarded</title>
+        <search base="recon"><query>| where status_bucket="Fully onboarded" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x53a051"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Fully onboarded</set>
+          <set token="status_filter">Fully onboarded</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Of which: auto-cataloged datasets (not part of the sum above)</title>
+        <search><query>| inputlookup dc_datasets_lookup | where match(notes,"^Auto-cataloged") | stats count</query><earliest>-1m</earliest></search>
+        <option name="underLabel">catalog datasets (tenant x sourcetype) added by DC-00f from an own or shared contract - overlaps the tiles above</option>
+        <option name="colorMode">none</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <html>
+        <p style="margin:0"><b>Remove from platform</b> - malformed or rejected sourcetypes. <b>Not counted</b> in Sourcetypes tracked or any percentage above: they are not security telemetry and should be fixed at the source, stopped, or moved off Splunk ES. Click a tile to list them in the table below, with the rejection notes. Reject a sourcetype on the <a href="dc_sourcetype_reject">Reject Sourcetype</a> page.</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Remove from platform</title>
+        <search base="recon"><query>| where stage="Remove from platform" | stats count</query></search>
+        <option name="underLabel">malformed or rejected, still arriving or contracted</option>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xaf575a"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Remove from platform</set>
+          <set token="stage_filter">Remove from platform</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Malformed</title>
+        <search base="recon"><query>| where stage="Remove from platform" AND sourcetype_check="MALFORMED" | stats count</query></search>
+        <option name="underLabel">fix the sourcetype at the source (props.conf / HEC)</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Remove from platform</set>
+          <set token="stage_filter">Remove from platform</set>
+          <set token="check_filter">MALFORMED</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Rejected</title>
+        <search base="recon"><query>| where stage="Remove from platform" AND sourcetype_check="REJECTED" | stats count</query></search>
+        <option name="underLabel">AE to stop sending, or move to the Apps Splunk platform</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Remove from platform</set>
+          <set token="stage_filter">Remove from platform</set>
+          <set token="check_filter">REJECTED</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Of which: cataloged or contracted</title>
+        <search base="recon"><query>| where stage="Remove from platform" AND (in_catalog="yes" OR contract!="NO CONTRACT") | stats count</query></search>
+        <option name="underLabel">also retire the catalog row / contract</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Remove from platform</set>
+          <set token="stage_filter">Remove from platform</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">retire</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+
+  <row depends="$tab_recon$">
+    <panel>
+      <title>Status summary - who owns the next step</title>
+      <table>
+        <search base="recon"><query>| stats count by stage bucket_order status_bucket owner next_step
+| eventstats sum(count) as total
+| eval pct_of_total=round(count/total*100,1)."%"
+| sort bucket_order
+| table stage status_bucket count pct_of_total owner next_step</query></search>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <format type="color" field="status_bucket">
+          <colorPalette type="map">{"Malformed or rejected":#af575a, "Ingested - no contract":#dc4e41, "Contracted - no data seen":#006d9c, "CIM normalization gap":#00a4a6, "Awaiting CDE approval":#9cc65d, "Fully onboarded":#53a051}</colorPalette>
+        </format>
+        <format type="color" field="stage">
+          <colorPalette type="map">{"Contract complete":#53A051,"Needs contract":#DC4E41,"Remove from platform":#AF575A}</colorPalette>
+        </format>
+        <drilldown>
+          <set token="form.status_filter">$row.status_bucket$</set>
+          <set token="status_filter">$row.status_bucket$</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="check_filter">*</set>
+          <set token="extra_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </table>
+    </panel>
+    <panel>
+      <title>Progress by tenant (top 25 by sourcetypes tracked)</title>
+      <chart>
+        <search base="recon"><query>| eval tenant=coalesce(ae_name,uhgid)
+| chart count over tenant by status_bucket
+| addtotals fieldname=_total
+| sort - _total
+| head 25
+| table tenant "Fully onboarded" "Awaiting CDE approval" "CIM normalization gap" "Contracted - no data seen" "Ingested - no contract" "Malformed or rejected"</query></search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.fieldColors">{"Malformed or rejected":0xaf575a, "Ingested - no contract":0xdc4e41, "Contracted - no data seen":0x006d9c, "CIM normalization gap":0x00a4a6, "Awaiting CDE approval":0x9cc65d, "Fully onboarded":0x53a051}</option>
+        <option name="height">400</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row depends="$tab_recon$">
+    <panel>
+      <title>Progress over time - contracts complete vs needs contract (daily snapshot from DC-102; uses the tenant filter only)</title>
+      <chart>
+        <search>
+          <query>index=summary_datacatalog source="dc_cim_progress" stage=*
+| eval f="$index_filter$"
+| where f="sec_*" OR f=="sec_*_".uhgid
+| eval day=relative_time(snapshot,"@d")
+| eventstats max(snapshot) as last_snapshot by day
+| where snapshot=last_snapshot
+| eval _time=day
+| timechart span=1d sum(count) by stage
+| table _time "Contract complete" "Needs contract"</query>
+          <earliest>-97d@d</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.fieldColors">{"Contract complete":0x53a051, "Needs contract":0xdc4e41}</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+      </chart>
+    </panel>
+  </row>
+
 
   <!-- ====================================================
        TAB 1 - every discovered and contracted sourcetype
@@ -431,9 +614,11 @@
       <title>Every sourcetype discovered or contracted - stage: $stage_filter$, status: $status_filter$ (worst gaps first)</title>
       <table>
         <search base="recon">
-          <query>| search stage="$stage_filter$" status_bucket="$status_filter$"
+          <query>| search stage="$stage_filter$" status_bucket="$status_filter$" sourcetype_check="$check_filter$"
+| where "$extra_filter$"="*" OR ("$extra_filter$"="retire" AND (in_catalog="yes" OR contract!="NO CONTRACT"))
+| eval gap=if(stage="Remove from platform" AND isnotnull(reject_notes) AND reject_notes!="", gap." - ".reject_notes, gap)
 | sort bucket_order - events_7d
-| table stage status_bucket owner priority ae_name index sourcetype events_7d last_seen sourcetype_check in_catalog contract contract_held_by contract_ticket cde_approved expected_cim cim_models_scored cim_score cim_flag gap</query>
+| table stage status_bucket owner priority ae_name index sourcetype events_7d last_seen sourcetype_check in_catalog contract contract_held_by contract_ticket cde_approved expected_cim cim_models_scored cim_score cim_flag gap reject_reason reject_ticket</query>
         </search>
         <option name="count">50</option>
         <option name="drilldown">none</option>
@@ -545,6 +730,292 @@
     </panel>
   </row>
 
+  <row depends="$tab_cim$">
+    <panel>
+      <title>CIM field coverage by AE and domain - $cim_label$ (SIEM normalization working view)</title>
+      <input type="dropdown" token="cim_filter" searchWhenChanged="true">
+        <label>Tenant</label>
+        <choice value="scope=&quot;tenant&quot;">All AEs</choice>
+        <choice value="scope=&quot;core&quot;">Core (incl. BP legacy)</choice>
+        <choice value="tenant=&quot;Core&quot;">Core only</choice>
+        <choice value="tenant=&quot;BP (legacy)&quot;">BP (legacy)</choice>
+        <default>scope="tenant"</default>
+        <fieldForLabel>label</fieldForLabel>
+        <fieldForValue>v</fieldForValue>
+        <search base="cim_rows"><query><![CDATA[| search scope="tenant" | stats count by tenant | eval v="tenant=\"".tenant."\"", label=tenant." (".count." sourcetypes)" | sort tenant | fields label v]]></query></search>
+        <change>
+          <set token="cim_label">$label$</set>
+          <unset token="d_tenant"></unset>
+        </change>
+      </input>
+      <html>
+        <p style="margin:2px 0;font-size:13px">Each cell = % of the AE's sourcetypes in that domain that are <b>CIM-ready</b> (CIM score 50 or more): green 80% and up, amber 50-79%, red under 50%, "-" = no data. Click a cell to list its sourcetypes with their CIM score (0-100) and next action; click a sourcetype to load it in the CIM Field Check below. The summary tiles are on the <a href="dc_auditor_rollup">Auditor</a> page (CIM Domains section).</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_cim$">
+    <panel>
+      <title>CIM-ready by AE and domain - $cim_label$ (% of sourcetypes with CIM score 50+; "-" = no data; click a cell for the scores)</title>
+      <table>
+        <search base="cim_rows"><query><![CDATA[| search $cim_filter$
+| eval domain=if(domain="Unmapped","zz_unmapped",domain)
+| stats sum(ready) as rdy count as st sum(unscored) as uns by tenant domain
+| eval pct=100*rdy/st, rdy_dom=if(domain!="zz_unmapped",rdy,0), st_dom=if(domain!="zz_unmapped",st,0), st_unm=if(domain="zz_unmapped",st,0)
+| eventstats sum(st) as total_st sum(uns) as total_uns sum(st_unm) as unm sum(rdy_dom) as r_all sum(st_dom) as n_all by tenant
+| eval overall=if(n_all>0,100*r_all/n_all,null())
+| eval pct=round(pct,1), key=tenant."|".coalesce(tostring(round(overall,1)),"")."|".total_st."|".total_uns."|".unm
+| xyseries key domain pct
+| fields - zz_unmapped
+| eval parts=split(key,"|"), Tenant=mvindex(parts,0), "AE overall"=tonumber(mvindex(parts,1)), Sourcetypes=tonumber(mvindex(parts,2)), "Not yet mapped"=tonumber(mvindex(parts,3)), "Off-standard index"=tonumber(mvindex(parts,4))
+| fillnull value="-" "AE overall" Endpoint "Compute / Server" "Web / Application" Cloud Network IAM "Email / Collaboration" "Data / Database" "SaaS / Business App" "Security Tooling"
+| eval sort_key=case(Tenant="Core",0, Tenant="BP (legacy)",1, 1=1,2)
+| sort sort_key Tenant
+| table Tenant "AE overall" Endpoint "Compute / Server" "Web / Application" Cloud Network IAM "Email / Collaboration" "Data / Database" "SaaS / Business App" "Security Tooling" Sourcetypes "Not yet mapped" "Off-standard index"]]></query></search>
+        <option name="count">60</option>
+        <option name="drilldown">cell</option>
+        <format type="color" field="AE overall"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Endpoint"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Compute / Server"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Web / Application"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Cloud"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Network"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="IAM"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Email / Collaboration"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Data / Database"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="SaaS / Business App"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Security Tooling"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <drilldown>
+          <set token="d_tenant">$row.Tenant$</set>
+          <eval token="d_domain">case($click.name2|s$=="Off-standard index","Unmapped", $click.name2|s$=="Tenant" OR $click.name2|s$=="AE overall" OR $click.name2|s$=="Sourcetypes" OR $click.name2|s$=="Not yet mapped","*", 1==1,$click.name2|s$)</eval>
+          <eval token="d_domain_label">if($click.name2|s$=="Tenant" OR $click.name2|s$=="AE overall" OR $click.name2|s$=="Sourcetypes" OR $click.name2|s$=="Not yet mapped","all domains",$click.name2|s$)</eval>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$tab_cim$,$d_tenant$">
+    <panel>
+      <title>$d_tenant$ - $d_domain_label$ - sourcetypes (click a row to load it in the CIM Field Check below)</title>
+      <table>
+        <search base="cim_rows"><query><![CDATA[| search tenant="$d_tenant$" domain="$d_domain$"
+| eval action=case(domain="Unmapped","Fix index naming (sec_<family>_<uhgid>)", unscored=1 AND isnotnull(expected_cim) AND expected_cim!="","Normalization: map to CIM (expected ".expected_cim.")", unscored=1,"Normalization: map to CIM (tags) or review for reject", score<50,"Normalization: fix weighted CIM fields (aliases, extractions)", score<80,"Normalization: improve CIM fields", 1=1,"OK")
+| sort domain - unscored score
+| eval ready=case(unscored=1,"Not yet mapped", score>=50,"Yes", 1=1,"No"), score=if(unscored=1,"-",round(score,1))
+| table domain index sourcetype ready score cim_models_scored action stage contract events_7d last_seen
+| rename domain as "Domain", index as "Index", sourcetype as "Sourcetype", ready as "CIM-ready (50+)", score as "CIM score (0-100)", cim_models_scored as "Scored in models", action as "Next action", stage as "Onboarding stage", contract as "Contract", events_7d as "Events 7d", last_seen as "Last seen"]]></query></search>
+        <option name="count">20</option>
+        <option name="wrap">true</option>
+        <option name="drilldown">row</option>
+        <format type="color" field="CIM-ready (50+)"><colorPalette type="map">{"Yes":#53A051,"No":#DC4E41,"Not yet mapped":#F1813F}</colorPalette></format>
+        <format type="color" field="CIM score (0-100)"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Next action"><colorPalette type="map">{"OK":#53A051}</colorPalette></format>
+        <format type="number" field="Events 7d"><option name="precision">0</option><option name="useThousandSeparators">true</option></format>
+        <drilldown>
+          <set token="form.fc_domain">$row.Domain$</set>
+          <set token="form.fc_st">$row.Sourcetype$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$tab_cim$">
+    <panel>
+      <title>CIM-ready trend - $cim_label$ (% of sourcetypes with CIM score 50+, DC-106 daily)</title>
+      <chart>
+        <search>
+          <query><![CDATA[index=summary_datacatalog source="dc_cim_domain"
+| search $cim_filter$
+| where domain!="Unmapped"
+| eval day=relative_time(_time,"@d")
+| eventstats max(snapshot) as ls by day
+| where snapshot=ls
+| where isnotnull(ready)
+| stats sum(ready) as r sum(sourcetypes) as n by day domain
+| appendpipe [ stats sum(r) as r sum(n) as n by day | eval domain="Overall" ]
+| eval p=round(100*r/n,1)
+| eval _time=day
+| timechart span=1d avg(p) by domain]]></query>
+          <earliest>-90d@d</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.axisY.maximumNumber">100</option>
+        <option name="charting.axisY.minimumNumber">0</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="charting.axisTitleY.text">% CIM-ready</option>
+        <option name="height">300</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Week over week by AE - $cim_label$ (% CIM-ready, lowest change first)</title>
+      <table>
+        <search>
+          <query><![CDATA[index=summary_datacatalog source="dc_cim_domain"
+| search $cim_filter$
+| where domain!="Unmapped"
+| eval day=relative_time(_time,"@d")
+| eventstats max(snapshot) as ls by day
+| where snapshot=ls
+| eventstats max(day) as latest
+| eval w=case(day=latest,"this_week", abs(day-(latest-604800))<43200,"last_week")
+| where isnotnull(w)
+| where isnotnull(ready)
+| stats sum(ready) as r sum(sourcetypes) as st by tenant w
+| eval p=round(100*r/st,1)
+| eval k=w | xyseries tenant k p
+| eval change=round(this_week-last_week,1)
+| sort change tenant
+| table tenant last_week this_week change
+| rename tenant as "AE", last_week as "CIM-ready 7 days ago %", this_week as "CIM-ready now %", change as "Change (pts)"]]></query>
+          <earliest>-9d@d</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="count">15</option>
+        <format type="color" field="Change (pts)"><colorPalette type="expression">if(value&lt;0,"#DC4E41",if(value&gt;0,"#53A051","#708794"))</colorPalette></format>
+        <format type="color" field="CIM-ready now %"><colorPalette type="expression">case(match(value,"^-"),"#31373E", value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+      </table>
+      <html>
+        <p style="margin:2px 0;font-size:12px">Fills in once DC-106 has 7 days of snapshots with the CIM-ready count (saved from v0.10.3). AE overall = CIM-ready sourcetypes out of all its sourcetypes (off-standard indexes excluded).</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_cim$">
+    <panel>
+      <title>CIM Field Check - per-field CIM coverage for one sourcetype, contract or not</title>
+      <input type="dropdown" token="fc_domain" searchWhenChanged="true">
+        <label>Domain</label>
+        <choice value="*">All domains</choice>
+        <choice value="Endpoint">Endpoint</choice>
+        <choice value="Compute / Server">Compute / Server</choice>
+        <choice value="Web / Application">Web / Application</choice>
+        <choice value="Cloud">Cloud</choice>
+        <choice value="Network">Network</choice>
+        <choice value="IAM">IAM</choice>
+        <choice value="Email / Collaboration">Email / Collaboration</choice>
+        <choice value="Data / Database">Data / Database</choice>
+        <choice value="SaaS / Business App">SaaS / Business App</choice>
+        <choice value="Security Tooling">Security Tooling</choice>
+        <choice value="Unmapped">Unmapped</choice>
+        <default>*</default>
+      </input>
+      <input type="dropdown" token="fc_st" searchWhenChanged="true">
+        <label>Sourcetype (lowest score first; type to search)</label>
+        <fieldForLabel>label</fieldForLabel>
+        <fieldForValue>sourcetype</fieldForValue>
+        <allowCustomValues>true</allowCustomValues>
+        <search>
+          <query><![CDATA[| `dc_cim_domain_rows`
+| search domain="$fc_domain$"
+| stats max(score) as s min(unscored) as u dc(tenant) as t by sourcetype
+| eval label=sourcetype." - ".if(u=1,"not scored",round(s,0)."%")." - ".t." tenant(s)"
+| sort u s
+| fields label sourcetype]]></query>
+          <earliest>-1m</earliest>
+        </search>
+      </input>
+      <input type="dropdown" token="fc_dm" searchWhenChanged="true">
+        <label>CIM data model</label>
+        <fieldForLabel>model</fieldForLabel>
+        <fieldForValue>dm</fieldForValue>
+        <search>
+          <query>| inputlookup dc_cim_model_fields | stats count by model root | eval dm=model." ".root | fields model dm</query>
+        </search>
+      </input>
+      <input type="time" token="fc_time" searchWhenChanged="true">
+        <label>Sample window</label>
+        <default>
+          <earliest>-4h@m</earliest>
+          <latest>now</latest>
+        </default>
+      </input>
+      <html>
+        <p style="margin:2px 0;font-size:12px">Pick a sourcetype; the best scored model is selected for you. The check samples up to 5,000 of its events through the data model (no contract or acceleration needed) and shows how many carry a real value (not empty, not "unknown") for every field in the model. Weighted fields are the ones the DC-101 scorecard scores; fixing those raises the CIM score. CIM mapping is per sourcetype, so the sample covers every tenant sending it (see "Where it is sent from").</p>
+        <p style="margin:4px 0;font-size:12px"><b>$fc_note$</b></p>
+        <p style="margin:4px 0;font-size:12px;color:#F1813F"><b>$fc_empty$</b></p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_cim$,$fc_model$">
+    <panel>
+      <single>
+        <title>Weighted CIM score (this sample)</title>
+        <search base="fc_base"><query>| where weighted="yes" | eval c=pct*weight/100 | stats sum(c) as s | eval s=round(s,1)</query></search>
+        <option name="underLabel">$fc_model$ weights, sampled now</option>
+        <option name="unit">%</option>
+        <option name="numberPrecision">0.0</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Scorecard score (DC-101)</title>
+        <search><query>| inputlookup dc_cim_coverage_scorecard_lookup | where sourcetype="$fc_st$" AND domain="$fc_model$" | stats max(coverage_score) as s | eval s=round(s,1)</query><earliest>-1m</earliest></search>
+        <option name="underLabel">last scheduled score, best index</option>
+        <option name="unit">%</option>
+        <option name="numberPrecision">0.0</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Events sampled</title>
+        <search base="fc_base"><query>| stats max(total) as t</query></search>
+        <option name="underLabel">up to 5,000 in the sample window</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Weighted fields below 80%</title>
+        <search base="fc_base"><query>| where weighted="yes" AND pct&lt;80 | stats count</query></search>
+        <option name="underLabel">normalization fix list below</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_cim$,$fc_model$">
+    <panel>
+      <title>Fix list - weighted $fc_model$ fields not fully populated (most points lost first)</title>
+      <table>
+        <search base="fc_base"><query><![CDATA[| where weighted="yes" AND pct<100
+| eval points_lost=round((100-pct)*weight/100,1), action=if(pct=0,"Map or alias this field (no events carry it)","Fill the field for the events that miss it")
+| sort - points_lost
+| table field weight pct points_lost action
+| rename field as "Field", weight as "Weight %", pct as "Populated %", points_lost as "Score points lost", action as "Normalization action"]]></query></search>
+        <option name="count">10</option>
+        <format type="color" field="Populated %"><colorPalette type="expression">case(value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+      </table>
+    </panel>
+    <panel>
+      <title>Where it is sent from (DC-105 snapshot)</title>
+      <table>
+        <search><query><![CDATA[| `dc_cim_domain_rows`
+| where sourcetype="$fc_st$"
+| eval score=if(unscored=1,"-",round(score,1))
+| sort tenant
+| table tenant index domain score cim_models_scored stage events_7d
+| rename tenant as "Tenant", index as "Index", domain as "Domain", score as "CIM score", cim_models_scored as "Scored in models", stage as "Onboarding stage", events_7d as "Events 7d"]]></query><earliest>-1m</earliest></search>
+        <option name="count">10</option>
+        <format type="number" field="Events 7d"><option name="precision">0</option><option name="useThousandSeparators">true</option></format>
+      </table>
+    </panel>
+  </row>
+  <row depends="$tab_cim$,$fc_model$">
+    <panel>
+      <title>Every $fc_model$ field for $fc_st$ - % of sampled events with a real value</title>
+      <table>
+        <search base="fc_base"><query><![CDATA[| eval w_order=if(weighted="yes",0,1)
+| sort w_order - pct field
+| table field weighted weight has total pct
+| rename field as "Field", weighted as "Weighted", weight as "Weight %", has as "Events with a value", total as "Events sampled", pct as "Populated %"]]></query></search>
+        <option name="count">50</option>
+        <format type="color" field="Populated %"><colorPalette type="expression">case(value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", value&gt;=80,"#53A051")</colorPalette></format>
+        <format type="color" field="Weighted"><colorPalette type="map">{"yes":#006D9C}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
   <!-- ====================================================
        TAB 2 - CIM field coverage (scorecard)
        ==================================================== -->
@@ -583,10 +1054,10 @@
       <title>How to read this dashboard</title>
       <html>
         <h3>Executive summary</h3>
-        <p>Each count is one sourcetype in one tenant index (the same sourcetype in two indexes counts twice). It covers every sourcetype seen in the last 7 days plus every sourcetype in the contract master. <b>Contracts complete</b> means a SIEM contract exists for the sourcetype: on this tenant's index, or shared from another AE or Core that already has a contract for the same sourcetype (the SIEM team has approved it, so it is cataloged too). <b>Needs contract</b> is the remaining work. Together they make up <b>Sourcetypes tracked</b>. Inside each stage, every sourcetype has exactly one status, the first step it has not passed, so each row of tiles adds up to its headline tile. Click any tile, or a row in the status summary, to list those sourcetypes on the reconciliation tab.</p>
+        <p>Each count is one sourcetype in one tenant index (the same sourcetype in two indexes counts twice). It covers every sourcetype seen in the last 7 days plus every sourcetype in the contract master. <b>Contracts complete</b> means a SIEM contract exists for the sourcetype: on this tenant's index, or shared from another AE or Core that already has a contract for the same sourcetype (the SIEM team has approved it, so it is cataloged too). <b>Needs contract</b> is the remaining work. Together they make up <b>Sourcetypes tracked</b>. Malformed and rejected sourcetypes are a third stage, <b>Remove from platform</b>, tracked separately and not counted. Inside each stage, every sourcetype has exactly one status, the first step it has not passed, so each row of tiles adds up to its headline tile. Click any tile, or a row in the status summary, to list those sourcetypes on the reconciliation tab.</p>
         <table class="table table-condensed">
           <tr><th>Stage</th><th>Status</th><th>Meaning</th><th>Owner of the next step</th></tr>
-          <tr><td>Needs contract</td><td>Malformed or rejected</td><td>The sourcetype name is raw event text, or the sourcetype was reviewed and rejected.</td><td>Splunk admin / tenant AE</td></tr>
+          <tr><td>Remove from platform</td><td>Malformed or rejected</td><td>The sourcetype name is raw event text, or the sourcetype was reviewed and rejected. Not security telemetry: not counted in Sourcetypes tracked or any percentage.</td><td>Splunk admin / tenant AE</td></tr>
           <tr><td>Needs contract</td><td>Ingested - no contract</td><td>Data is arriving, but no contract exists for this sourcetype anywhere.</td><td>Tenant AE + SIEM validation</td></tr>
           <tr><td>Contract complete</td><td>Contracted - no data seen</td><td>Contracted, but no data arrived in 7 days.</td><td>Tenant AE</td></tr>
           <tr><td>Contract complete</td><td>CIM normalization gap</td><td>CIM score under 50, or expected to feed a data model it does not reach.</td><td>Normalization team</td></tr>

@@ -1,0 +1,9 @@
+alert_name,splunk_name,notes
+OPTUM_CTM_Riskware_Callback_Severity_NX,Network - OPTUM_CTM_Riskware_Callback_Critical_Severity_NX - Rule,CIRT name drops "Critical"
+OPTUM_CTM_Riskware_Infection_Severity_NX,Network - OPTUM_CTM_Riskware_Infection_Critical_Severity_NX - Rule,CIRT name drops "Critical"
+OPTUM_CTM_Riskware_Object_Severity_NX,Network - OPTUM_CTM_Riskware_Object_Critical_Severity_NX - Rule,CIRT name drops "Critical"
+OPTUM_CTM_Web_Infection_Severity_NX,Network - OPTUM_CTM_Web_Infection_Critical_Severity_NX - Rule,CIRT name drops "Critical"
+OPTUM_CTM_suspcious_guest_account_activity_servicenow,Access - OPTUM_CTM_Suspicious_Guest_Account_Activity_ServiceNow - Rule,"Typo in CIRT name (suspcious)"
+OPTUM_CTM_escu___windows_create_local_administrator_account_via_net___rule,ESCU - Windows Create Local Administrator Account Via Net - Rule,ESCU detection - not an OPTUM_CTM name in Splunk
+OPTUM_CTM_suspicious_s3_upload,Endpoint - OPTUM_CTM_Suspicious_S3_Uploads - Rule,Splunk name is plural (Uploads)
+OPTUM_CTM_vss_service_disable_snapshot,Endpoint - OPTUM_CTM_VSS_Service_Disable - Rule,"Closest Splunk name - confirm with CIRT (no _snapshot in Splunk)"

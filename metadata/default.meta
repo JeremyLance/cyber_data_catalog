@@ -26,6 +26,9 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%2000f%20-%20Auto-catalog%20contracted%20datasets]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%2000g%20-%20Backfill%20AE%20placeholder%20owner]
+owner = svc_datacatalog
+
 [savedsearches/DC%20-%2000c%20-%20Catalog%20integrity%20check]
 owner = svc_datacatalog
 
