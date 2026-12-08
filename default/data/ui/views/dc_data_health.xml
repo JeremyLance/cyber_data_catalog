@@ -2,18 +2,19 @@
   <label>Cyber Data Catalog - Data Health and SLA</label>
   <description>Contract breaches ranked by blast radius, not by alphabetical order.</description>
 
-  <!-- Loaded once per page view (refreshes every 5 minutes); panels post-process it. -->
+  <!-- Loaded once per page view (refreshes every 30 minutes; DC-01 updates the data every 4 hours); panels post-process it. -->
   <search id="health">
     <query>| inputlookup dc_datasets_lookup where status="active"
 | lookup dc_contracts_lookup dataset_id OUTPUT max_silence_minutes expected_events_min sla_response_minutes notify_channel
 | `dc_default_silence`
-| lookup dc_observed_lookup dataset_id OUTPUT last_seen events_24h
+| lookup dc_observed_lookup dataset_id OUTPUT last_seen events_24h events_12h
 | lookup dc_baselines_lookup dataset_id OUTPUT median_events mad_events
+| `dc_volume_12h`
 | eval silence_minutes=if(isnull(last_seen),99999,round((now()-last_seen)/60,1))
-| eval state=case(isnull(last_seen),"NEVER_SEEN", silence_minutes&gt;max_silence_minutes,"DATA_DOWN", isnotnull(median_events) AND events_24h&lt;(median_events-4*mad_events),"VOLUME_LOW", isnotnull(median_events) AND events_24h&gt;(median_events+8*mad_events),"VOLUME_SPIKE", 1=1,"OK")
-| fields dataset_id ae_name index sourcetype declared_tier state silence_minutes max_silence_minutes events_24h median_events technical_owner business_owner notify_channel</query>
+| eval state=case(isnull(last_seen),"NEVER_SEEN", silence_minutes&gt;max_silence_minutes,"DATA_DOWN", isnotnull(median_events) AND events_12h&lt;(median_12h-4*mad_12h),"VOLUME_LOW", isnotnull(median_events) AND events_12h&gt;(median_12h+8*mad_12h),"VOLUME_SPIKE", 1=1,"OK")
+| fields dataset_id ae_name index sourcetype declared_tier state silence_minutes max_silence_minutes events_12h median_12h events_24h median_events technical_owner business_owner notify_channel</query>
     <earliest>-1m</earliest>
-    <refresh>5m</refresh>
+    <refresh>30m</refresh>
     <refreshType>delay</refreshType>
   </search>
 
@@ -42,7 +43,7 @@
     <panel>
       <title>Reconciliation trend (24h)</title>
       <chart>
-        <search><query>index=summary_datacatalog source="dc_reconciliation" | timechart span=1h count by catalog_state</query><earliest>-24h</earliest><latest>now</latest></search>
+        <search><query>index=summary_datacatalog source="dc_reconciliation" | timechart span=4h count by catalog_state</query><earliest>-24h</earliest><latest>now</latest></search>
         <option name="charting.chart">area</option>
         <option name="charting.chart.stackMode">stacked</option>
       </chart>

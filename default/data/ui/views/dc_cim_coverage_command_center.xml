@@ -3,7 +3,6 @@
   <description>SIEM validation view: every sourcetype a tenant sends, whether it is contracted and cataloged, and how well it is CIM-normalized. Open the "How to read this" tab for what the flags and percentages mean.</description>
 
   <init>
-    <set token="mode_fast">true</set>
     <set token="tab_recon">true</set>
   </init>
 
@@ -25,123 +24,363 @@
       <label>Sourcetype pattern</label>
       <default>*</default>
     </input>
-    <input type="dropdown" token="mode" depends="$tab_cim$">
-      <label>CIM coverage mode</label>
-      <choice value="lookup">Fast (latest score per sourcetype, refreshed every 4h)</choice>
-      <choice value="live">Live (query selected time range)</choice>
-      <default>lookup</default>
-      <change>
-        <condition value="live">
-          <set token="mode_live">true</set>
-          <unset token="mode_fast"></unset>
-        </condition>
-        <condition>
-          <set token="mode_fast">true</set>
-          <unset token="mode_live"></unset>
-        </condition>
-      </change>
+    <input type="dropdown" token="stage_filter" searchWhenChanged="true">
+      <label>Stage (reconciliation table)</label>
+      <choice value="*">All stages</choice>
+      <choice value="Contract complete">Contract complete</choice>
+      <choice value="Needs contract">Needs contract</choice>
+      <default>*</default>
     </input>
-    <input type="time" token="time_range" depends="$tab_cim$,$mode_live$">
-      <label>Time range (live mode only)</label>
-      <default>
-        <earliest>-24h@h</earliest>
-        <latest>now</latest>
-      </default>
+    <input type="dropdown" token="status_filter" searchWhenChanged="true">
+      <label>Status (reconciliation table)</label>
+      <choice value="*">All statuses</choice>
+      <choice value="Malformed or rejected">Malformed or rejected</choice>
+      <choice value="Ingested - no contract">Ingested - no contract</choice>
+      <choice value="Contracted - no data seen">Contracted - no data seen</choice>
+      <choice value="CIM normalization gap">CIM normalization gap</choice>
+      <choice value="Awaiting CDE approval">Awaiting CDE approval</choice>
+      <choice value="Fully onboarded">Fully onboarded</choice>
+      <default>*</default>
     </input>
   </fieldset>
 
   <!-- ====================================================
-       RECONCILIATION BASE SEARCH
+       RECONCILIATION BASE SEARCH (v0.8.0: reads the DC-105 snapshot)
        Every sourcetype seen in the last 7 days PLUS every
        sourcetype in the contract master for the tenant, so
        gaps show in both directions.
        ==================================================== -->
   <search id="recon">
-    <query>| tstats count as events_7d, max(_time) as last_seen where `dc_scope_indexes` index=$index_filter$ sourcetype=$sourcetype_filter$ earliest=-7d by index sourcetype
-| eval discovered=1
-| append [ | inputlookup dc_contract_master | eval index=lower(index) | search index=$index_filter$ sourcetype=$sourcetype_filter$ | fields index sourcetype ]
-| stats sum(events_7d) as events_7d, max(last_seen) as last_seen, max(discovered) as discovered by index sourcetype
-| fillnull value=0 discovered events_7d
-| `dc_key`
-| `dc_valid_sourcetype(sourcetype)`
-| lookup dc_sourcetype_rejections_lookup sourcetype OUTPUT status as reject_status
-| lookup dc_datasets_lookup dataset_id OUTPUT status as catalog_status, cim_datamodel as catalog_cim
-| lookup dc_datasets_lookup uhgid OUTPUT ae_name
-| eval ae_name=mvindex(ae_name,0)
-| lookup dc_contract_master sourcetype index OUTPUT contract_issue as contract_ticket, cde_approval, datamodels as contract_cim
-| lookup dc_contract_master sourcetype OUTPUT contract_issue as other_ticket
-| join type=left index sourcetype [ | inputlookup dc_cim_coverage_scorecard_lookup | stats max(coverage_score) as cim_score, values(domain) as cim_models_scored by index sourcetype ]
-| eval sourcetype_check=case(sourcetype_valid="no","MALFORMED", reject_status="rejected","REJECTED", 1=1,"ok")
-| eval in_catalog=if(isnotnull(catalog_status),"yes","no")
-| eval contract=case(isnotnull(contract_ticket),"CONTRACTED", isnotnull(other_ticket),"OTHER TENANT ONLY", 1=1,"NO CONTRACT")
-| eval contract_ticket=coalesce(mvindex(contract_ticket,0), mvindex(other_ticket,0))
-| eval cde_approved=case(contract="NO CONTRACT","", lower(mvindex(cde_approval,0))="true","yes", 1=1,"pending")
-| eval expected_cim=coalesce(if(contract_cim="",null(),mvindex(contract_cim,0)), if(catalog_cim="",null(),catalog_cim))
-| eval cim_flag=case(isnull(cim_score),"NOT IN SCORED MODELS", cim_score=0,"NO CIM COVERAGE", cim_score&lt;20,"CRITICAL LOW", cim_score&lt;50,"VERY LOW", cim_score&lt;80,"LOW", 1=1,"OK")
-| eval gap=case(
-    sourcetype_check="MALFORMED","Fix sourcetype at the source (props.conf / HEC override)",
-    sourcetype_check="REJECTED","Rejected - AE to stop sending",
-    discovered=0,"Contracted but no data in 7 days - confirm onboarding",
-    contract="NO CONTRACT","Ingested with no contract - create a contract",
-    contract="OTHER TENANT ONLY","Contracted for another tenant only - extend the contract",
-    in_catalog="no","Contracted but not cataloged - add to the catalog seed",
-    cim_flag IN ("NO CIM COVERAGE","CRITICAL LOW","VERY LOW"),"CIM normalization gap",
-    cim_flag="NOT IN SCORED MODELS" AND isnotnull(expected_cim),"Check CIM mapping - expected ".expected_cim,
-    cde_approved="pending","Awaiting CDE approval",
-    1=1,"OK")
-| eval priority=case(gap="OK","OK", match(gap,"^(Fix|Rejected|Ingested)"),"HIGH", 1=1,"MEDIUM")
-| eval last_seen=if(discovered=1,strftime(last_seen,"%Y-%m-%d %H:%M"),"never (7d)"), cim_models_scored=mvjoin(cim_models_scored,", ")
-| fields uhgid index sourcetype ae_name priority events_7d last_seen discovered sourcetype_check in_catalog contract contract_ticket cde_approved expected_cim cim_models_scored cim_score cim_flag gap</query>
-    <earliest>-7d</earliest>
+    <query>| inputlookup dc_cim_recon_snapshot.csv
+| search index=$index_filter$ sourcetype=$sourcetype_filter$</query>
+    <earliest>-1m</earliest>
     <latest>now</latest>
+    <done>
+      <set token="recon_asof">$result.snapshot_time$</set>
+    </done>
   </search>
 
+  <!-- ====================================================
+       EXECUTIVE SUMMARY (v0.6.2)
+       Complete = a SIEM contract exists for this tenant + sourcetype.
+       Contracts complete + Needs contract = Sourcetypes tracked. Each stage's
+       status tiles add up to that stage's headline tile.
+       Click a tile to list its sourcetypes on the reconciliation tab.
+       ==================================================== -->
+  <row>
+    <panel>
+      <html>
+        <p style="margin:0">Each count is one sourcetype in one tenant index, seen in the last 7 days or listed in the contract master. <b>Contracts complete</b> means a SIEM contract exists for this tenant and sourcetype. <b>Needs contract</b> is the remaining work. Each sourcetype has exactly one status, so each row of tiles adds up to its headline tile. <i>Snapshot refreshed twice a day (06:15 and 18:15), last refreshed $recon_asof$.</i></p>
+      </html>
+    </panel>
+  </row>
   <row>
     <panel>
       <single>
-        <title>Sourcetypes discovered (7 days)</title>
-        <search base="recon"><query>| where discovered=1 | stats count</query></search>
+        <title>Sourcetypes tracked</title>
+        <search base="recon"><query>| stats count</query></search>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
       </single>
     </panel>
     <panel>
       <single>
-        <title>Ingested with no contract</title>
-        <search base="recon"><query>| where discovered=1 AND contract="NO CONTRACT" AND sourcetype_check="ok" | stats count</query></search>
+        <title>Contracts complete</title>
+        <search base="recon"><query>| where stage="Contract complete" | stats count</query></search>
         <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xf8be34","0xdc4e41"]</option>
-        <option name="rangeValues">[0,5]</option>
-        <option name="useColors">1</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Contracted, no data seen</title>
-        <search base="recon"><query>| where discovered=0 | stats count</query></search>
-        <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xf8be34"]</option>
+        <option name="rangeColors">["0x53a051","0x53a051"]</option>
         <option name="rangeValues">[0]</option>
         <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Contract complete</set>
+          <set token="stage_filter">Contract complete</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
       </single>
     </panel>
     <panel>
       <single>
-        <title>Malformed or rejected sourcetypes</title>
-        <search base="recon"><query>| where sourcetype_check!="ok" | stats count</query></search>
+        <title>Needs contract (remaining work)</title>
+        <search base="recon"><query>| where stage="Needs contract" | stats count</query></search>
         <option name="colorMode">block</option>
         <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
         <option name="rangeValues">[0]</option>
         <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Needs contract</set>
+          <set token="stage_filter">Needs contract</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
       </single>
     </panel>
     <panel>
       <single>
-        <title>CIM normalization gaps</title>
-        <search base="recon"><query>| where cim_flag IN ("NO CIM COVERAGE","CRITICAL LOW","VERY LOW") | stats count</query></search>
+        <title>% with a contract</title>
+        <search base="recon"><query>| stats count(eval(stage="Contract complete")) as done, count as total | eval pct=if(total=0,0,round(done/total*100,1)) | fields pct</query></search>
+        <option name="unit">%</option>
         <option name="colorMode">block</option>
-        <option name="rangeColors">["0x53a051","0xf8be34","0xdc4e41"]</option>
-        <option name="rangeValues">[0,5]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+        <option name="rangeValues">[50,80]</option>
         <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">*</set>
+          <set token="status_filter">*</set>
+          <set token="form.stage_filter">Contract complete</set>
+          <set token="stage_filter">Contract complete</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
       </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <html>
+        <p style="margin:0"><b>Needs contract</b> - why each sourcetype has no contract yet - none for this tenant, another AE or Core (adds up to Needs contract):</p>
+      </html>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <single>
+        <title>Malformed or rejected</title>
+        <search base="recon"><query>| where status_bucket="Malformed or rejected" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xaf575a"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Malformed or rejected</set>
+          <set token="status_filter">Malformed or rejected</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Ingested - no contract</title>
+        <search base="recon"><query>| where status_bucket="Ingested - no contract" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Ingested - no contract</set>
+          <set token="status_filter">Ingested - no contract</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <html>
+        <p style="margin:0"><b>Contracts complete</b> - what is left after the contract, worked left to right (adds up to Contracts complete):</p>
+      </html>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <single>
+        <title>Contracted - no data seen</title>
+        <search base="recon"><query>| where status_bucket="Contracted - no data seen" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x006d9c"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Contracted - no data seen</set>
+          <set token="status_filter">Contracted - no data seen</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Cataloged automatically</title>
+        <search><query>| inputlookup dc_datasets_lookup | where match(notes,"^Auto-cataloged") | stats count</query><earliest>-1m</earliest></search>
+        <option name="underLabel">contracted (own or shared), flowing datasets added by DC-00f</option>
+        <option name="colorMode">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>CIM normalization gap</title>
+        <search base="recon"><query>| where status_bucket="CIM normalization gap" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x00a4a6"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">CIM normalization gap</set>
+          <set token="status_filter">CIM normalization gap</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Awaiting CDE approval</title>
+        <search base="recon"><query>| where status_bucket="Awaiting CDE approval" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x9cc65d"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Awaiting CDE approval</set>
+          <set token="status_filter">Awaiting CDE approval</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Fully onboarded</title>
+        <search base="recon"><query>| where status_bucket="Fully onboarded" | stats count</query></search>
+        <option name="colorMode">block</option>
+        <option name="rangeColors">["0x53a051","0x53a051"]</option>
+        <option name="rangeValues">[0]</option>
+        <option name="useColors">1</option>
+        <drilldown>
+          <set token="form.status_filter">Fully onboarded</set>
+          <set token="status_filter">Fully onboarded</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Status summary - who owns the next step</title>
+      <table>
+        <search base="recon"><query>| stats count by stage bucket_order status_bucket owner next_step
+| eventstats sum(count) as total
+| eval pct_of_total=round(count/total*100,1)."%"
+| sort bucket_order
+| table stage status_bucket count pct_of_total owner next_step</query></search>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <format type="color" field="status_bucket">
+          <colorPalette type="map">{"Malformed or rejected":#af575a, "Ingested - no contract":#dc4e41, "Contracted - no data seen":#006d9c, "CIM normalization gap":#00a4a6, "Awaiting CDE approval":#9cc65d, "Fully onboarded":#53a051}</colorPalette>
+        </format>
+        <format type="color" field="stage">
+          <colorPalette type="map">{"Contract complete":#53A051,"Needs contract":#DC4E41}</colorPalette>
+        </format>
+        <drilldown>
+          <set token="form.status_filter">$row.status_bucket$</set>
+          <set token="status_filter">$row.status_bucket$</set>
+          <set token="form.stage_filter">*</set>
+          <set token="stage_filter">*</set>
+          <set token="form.tab">recon</set>
+          <set token="tab_recon">true</set>
+          <unset token="tab_contracts"></unset>
+          <unset token="tab_cim"></unset>
+          <unset token="tab_help"></unset>
+        </drilldown>
+      </table>
+    </panel>
+    <panel>
+      <title>Progress by tenant (top 25 by sourcetypes tracked)</title>
+      <chart>
+        <search base="recon"><query>| eval tenant=coalesce(ae_name,uhgid)
+| chart count over tenant by status_bucket
+| addtotals fieldname=_total
+| sort - _total
+| head 25
+| table tenant "Fully onboarded" "Awaiting CDE approval" "CIM normalization gap" "Contracted - no data seen" "Ingested - no contract" "Malformed or rejected"</query></search>
+        <option name="charting.chart">bar</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.fieldColors">{"Malformed or rejected":0xaf575a, "Ingested - no contract":0xdc4e41, "Contracted - no data seen":0x006d9c, "CIM normalization gap":0x00a4a6, "Awaiting CDE approval":0x9cc65d, "Fully onboarded":0x53a051}</option>
+        <option name="height">400</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Progress over time - contracts complete vs needs contract (daily snapshot from DC-102; uses the tenant filter only)</title>
+      <chart>
+        <search>
+          <query>index=summary_datacatalog source="dc_cim_progress" stage=*
+| eval f="$index_filter$"
+| where f="sec_*" OR f=="sec_*_".uhgid
+| eval day=relative_time(_time,"@d")
+| eventstats max(snapshot) as last_snapshot by day
+| where snapshot=last_snapshot
+| eval _time=day
+| timechart span=1d sum(count) by stage
+| table _time "Contract complete" "Needs contract"</query>
+          <earliest>-90d@d</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.fieldColors">{"Contract complete":0x53a051, "Needs contract":0xdc4e41}</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+      </chart>
     </panel>
   </row>
 
@@ -189,20 +428,23 @@
        ==================================================== -->
   <row depends="$tab_recon$">
     <panel>
-      <title>Every sourcetype discovered or contracted - worst gaps first</title>
+      <title>Every sourcetype discovered or contracted - stage: $stage_filter$, status: $status_filter$ (worst gaps first)</title>
       <table>
         <search base="recon">
-          <query>| eval gap_rank=case(sourcetype_check!="ok",1, contract="NO CONTRACT",2, contract="OTHER TENANT ONLY",3, discovered=0,4, in_catalog="no",5, gap="CIM normalization gap",6, gap="OK",9, 1=1,7)
-| sort gap_rank - events_7d
-| table priority ae_name index sourcetype events_7d last_seen sourcetype_check in_catalog contract contract_ticket cde_approved expected_cim cim_models_scored cim_score cim_flag gap</query>
+          <query>| search stage="$stage_filter$" status_bucket="$status_filter$"
+| sort bucket_order - events_7d
+| table stage status_bucket owner priority ae_name index sourcetype events_7d last_seen sourcetype_check in_catalog contract contract_held_by contract_ticket cde_approved expected_cim cim_models_scored cim_score cim_flag gap</query>
         </search>
         <option name="count">50</option>
         <option name="drilldown">none</option>
+        <format type="color" field="status_bucket">
+          <colorPalette type="map">{"Malformed or rejected":#af575a, "Ingested - no contract":#dc4e41, "Contracted - no data seen":#006d9c, "CIM normalization gap":#00a4a6, "Awaiting CDE approval":#9cc65d, "Fully onboarded":#53a051}</colorPalette>
+        </format>
         <format type="color" field="sourcetype_check">
           <colorPalette type="map">{"MALFORMED":#DC4E41,"REJECTED":#F1813F,"ok":#53A051}</colorPalette>
         </format>
         <format type="color" field="contract">
-          <colorPalette type="map">{"NO CONTRACT":#DC4E41,"OTHER TENANT ONLY":#F8BE34,"CONTRACTED":#53A051}</colorPalette>
+          <colorPalette type="map">{"NO CONTRACT":#DC4E41,"CONTRACTED - SHARED":#9CC65D,"CONTRACTED":#53A051}</colorPalette>
         </format>
         <format type="color" field="cde_approved">
           <colorPalette type="map">{"yes":#53A051,"pending":#F8BE34}</colorPalette>
@@ -214,20 +456,6 @@
           <colorPalette type="map">{"HIGH":#DC4E41,"MEDIUM":#F8BE34,"OK":#53A051}</colorPalette>
         </format>
       </table>
-    </panel>
-  </row>
-  <row depends="$tab_recon$">
-    <panel>
-      <title>Gaps by tenant</title>
-      <chart>
-        <search base="recon">
-          <query>| where gap!="OK" | eval tenant=coalesce(ae_name,uhgid) | eval gap_type=case(match(gap,"^Fix|^Rejected"),"Sourcetype problem", match(gap,"^Ingested"),"No contract", match(gap,"^Contracted for another"),"Contract for another tenant", match(gap,"^Contracted but no data"),"Contracted, no data", match(gap,"^Contracted but not cataloged"),"Not cataloged", match(gap,"CIM"),"CIM gap", 1=1,"Awaiting CDE")
-| chart count over tenant by gap_type</query>
-        </search>
-        <option name="charting.chart">bar</option>
-        <option name="charting.chart.stackMode">stacked</option>
-        <option name="charting.legend.placement">bottom</option>
-      </chart>
     </panel>
   </row>
 
@@ -318,15 +546,16 @@
   </row>
 
   <!-- ====================================================
-       TAB 2 - CIM field coverage (fast and live)
+       TAB 2 - CIM field coverage (scorecard)
        ==================================================== -->
-  <row depends="$mode_fast$,$tab_cim$">
+  <row depends="$tab_cim$">
     <panel>
-      <title>CIM field coverage scorecard (DC-101a-k, one search per data model, every 4 hours)</title>
+      <title>CIM field coverage scorecard (DC-101a-k, one search per data model, twice a day)</title>
       <table>
-        <search>
+        <search depends="$tab_cim$">
           <query>| inputlookup dc_cim_coverage_scorecard_lookup
 | search index=$index_filter$ sourcetype=$sourcetype_filter$
+| `dc_drop_future_log_pairs`
 | eval investigation_flag=case(
     has_any_coverage=0,"NO CIM COVERAGE",
     coverage_score&lt;20,"CRITICAL LOW",
@@ -347,294 +576,38 @@
   </row>
 
   <!-- ====================================================
-       LIVE PATH - one tstats per field (WHERE filter),
-       merged with append + stats (no joins)
-       ==================================================== -->
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Authentication (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_user from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ Authentication.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ Authentication.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ Authentication.src!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ Authentication.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_app from datamodel=Authentication where index=$index_filter$ sourcetype=$sourcetype_filter$ Authentication.app!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_user) as has_user, sum(has_action) as has_action, sum(has_src) as has_src, sum(has_dest) as has_dest, sum(has_app) as has_app by index sourcetype
-| eval pct_user=round(100*has_user/total,2), pct_action=round(100*has_action/total,2), pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2), pct_app=round(100*has_app/total,2)
-| eval coverage_score=round((pct_user*0.30)+(pct_action*0.25)+(pct_src*0.20)+(pct_dest*0.15)+(pct_app*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_user pct_action pct_src pct_dest pct_app coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-    <panel>
-      <title>Alerts (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_signature from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ Alerts.signature!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_severity from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ Alerts.severity!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_outcome from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ Alerts.outcome!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ Alerts.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Alerts where index=$index_filter$ sourcetype=$sourcetype_filter$ Alerts.dest!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_signature) as has_signature, sum(has_severity) as has_severity, sum(has_outcome) as has_outcome, sum(has_user) as has_user, sum(has_dest) as has_dest by index sourcetype
-| eval pct_signature=round(100*has_signature/total,2), pct_severity=round(100*has_severity/total,2), pct_outcome=round(100*has_outcome/total,2), pct_user=round(100*has_user/total,2), pct_dest=round(100*has_dest/total,2)
-| eval coverage_score=round((pct_signature*0.25)+(pct_severity*0.25)+(pct_outcome*0.25)+(pct_user*0.15)+(pct_dest*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_signature pct_severity pct_outcome pct_user pct_dest coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Network Traffic (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_src from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Traffic.src!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Traffic.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Traffic.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_app from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Traffic.app!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_bytes from datamodel=Network_Traffic.All_Traffic where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Traffic.bytes&gt;0 by index sourcetype ]
-| stats sum(total) as total, sum(has_src) as has_src, sum(has_dest) as has_dest, sum(has_action) as has_action, sum(has_app) as has_app, sum(has_bytes) as has_bytes by index sourcetype
-| eval pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2), pct_action=round(100*has_action/total,2), pct_app=round(100*has_app/total,2), pct_bytes=round(100*has_bytes/total,2)
-| eval coverage_score=round((pct_src*0.25)+(pct_dest*0.25)+(pct_action*0.25)+(pct_app*0.15)+(pct_bytes*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_src pct_dest pct_action pct_app pct_bytes coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-    <panel>
-      <title>Network Sessions (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_src from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Sessions.src_ip!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Sessions.dest_ip!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Sessions.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Sessions.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_signature from datamodel=Network_Sessions where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Sessions.signature!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_src) as has_src, sum(has_dest) as has_dest, sum(has_action) as has_action, sum(has_user) as has_user, sum(has_signature) as has_signature by index sourcetype
-| eval pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2), pct_action=round(100*has_action/total,2), pct_user=round(100*has_user/total,2), pct_signature=round(100*has_signature/total,2)
-| eval coverage_score=round((pct_src*0.25)+(pct_dest*0.25)+(pct_action*0.25)+(pct_user*0.15)+(pct_signature*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_src pct_dest pct_action pct_user pct_signature coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Intrusion Detection (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_signature from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.signature!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_severity from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.severity!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.src!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_vendor_product from datamodel=Intrusion_Detection where index=$index_filter$ sourcetype=$sourcetype_filter$ IDS_Attacks.vendor_product!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_signature) as has_signature, sum(has_severity) as has_severity, sum(has_src) as has_src, sum(has_dest) as has_dest, sum(has_action) as has_action, sum(has_vendor_product) as has_vendor_product by index sourcetype
-| eval pct_signature=round(100*has_signature/total,2), pct_severity=round(100*has_severity/total,2), pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2), pct_action=round(100*has_action/total,2), pct_vendor_product=round(100*has_vendor_product/total,2)
-| eval coverage_score=round((pct_signature*0.25)+(pct_severity*0.25)+(pct_src*0.20)+(pct_dest*0.20)+(pct_action*0.05)+(pct_vendor_product*0.05),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_signature pct_severity pct_src pct_dest pct_action pct_vendor_product coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-    <panel>
-      <title>Malware (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_signature from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.signature!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_severity from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.severity!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_file_name from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.file_name!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_file_hash from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.file_hash!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Malware where index=$index_filter$ sourcetype=$sourcetype_filter$ Malware_Attacks.user!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_signature) as has_signature, sum(has_severity) as has_severity, sum(has_dest) as has_dest, sum(has_file_name) as has_file_name, sum(has_file_hash) as has_file_hash, sum(has_user) as has_user by index sourcetype
-| eval pct_signature=round(100*has_signature/total,2), pct_severity=round(100*has_severity/total,2), pct_dest=round(100*has_dest/total,2), pct_file_name=round(100*has_file_name/total,2), pct_file_hash=round(100*has_file_hash/total,2), pct_user=round(100*has_user/total,2)
-| eval coverage_score=round((pct_signature*0.25)+(pct_severity*0.25)+(pct_dest*0.20)+(pct_file_name*0.15)+(pct_file_hash*0.10)+(pct_user*0.05),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_signature pct_severity pct_dest pct_file_name pct_file_hash pct_user coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Endpoint Processes (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_process from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ Processes.process_name!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ Processes.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ Processes.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_parent from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ Processes.parent_process_name!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_pid from datamodel=Endpoint.Processes where index=$index_filter$ sourcetype=$sourcetype_filter$ Processes.process_id!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_process) as has_process, sum(has_dest) as has_dest, sum(has_user) as has_user, sum(has_parent) as has_parent, sum(has_pid) as has_pid by index sourcetype
-| eval pct_process=round(100*has_process/total,2), pct_dest=round(100*has_dest/total,2), pct_user=round(100*has_user/total,2), pct_parent=round(100*has_parent/total,2), pct_pid=round(100*has_pid/total,2)
-| eval coverage_score=round((pct_process*0.25)+(pct_dest*0.25)+(pct_user*0.20)+(pct_parent*0.20)+(pct_pid*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_process pct_dest pct_user pct_parent pct_pid coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-    <panel>
-      <title>Web (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_url from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.url!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_method from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.http_method!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_status from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.status!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Web where index=$index_filter$ sourcetype=$sourcetype_filter$ Web.src!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_url) as has_url, sum(has_dest) as has_dest, sum(has_user) as has_user, sum(has_method) as has_method, sum(has_status) as has_status, sum(has_src) as has_src by index sourcetype
-| eval pct_url=round(100*has_url/total,2), pct_dest=round(100*has_dest/total,2), pct_user=round(100*has_user/total,2), pct_method=round(100*has_method/total,2), pct_status=round(100*has_status/total,2), pct_src=round(100*has_src/total,2)
-| eval coverage_score=round((pct_url*0.25)+(pct_dest*0.20)+(pct_user*0.15)+(pct_method*0.15)+(pct_status*0.15)+(pct_src*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_url pct_dest pct_user pct_method pct_status pct_src coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Change (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_object from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.object!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_result from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.result!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_user from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Change where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Changes.src!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_object) as has_object, sum(has_action) as has_action, sum(has_result) as has_result, sum(has_user) as has_user, sum(has_dest) as has_dest, sum(has_src) as has_src by index sourcetype
-| eval pct_object=round(100*has_object/total,2), pct_action=round(100*has_action/total,2), pct_result=round(100*has_result/total,2), pct_user=round(100*has_user/total,2), pct_dest=round(100*has_dest/total,2), pct_src=round(100*has_src/total,2)
-| eval coverage_score=round((pct_object*0.25)+(pct_action*0.20)+(pct_result*0.20)+(pct_user*0.15)+(pct_dest*0.10)+(pct_src*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_object pct_action pct_result pct_user pct_dest pct_src coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-    <panel>
-      <title>Email (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_src_user from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.src_user!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_recipient from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.recipient!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_action from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.action!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_subject from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.subject!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.src!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Email where index=$index_filter$ sourcetype=$sourcetype_filter$ All_Email.dest!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_src_user) as has_src_user, sum(has_recipient) as has_recipient, sum(has_action) as has_action, sum(has_subject) as has_subject, sum(has_src) as has_src, sum(has_dest) as has_dest by index sourcetype
-| eval pct_src_user=round(100*has_src_user/total,2), pct_recipient=round(100*has_recipient/total,2), pct_action=round(100*has_action/total,2), pct_subject=round(100*has_subject/total,2), pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2)
-| eval coverage_score=round((pct_src_user*0.25)+(pct_recipient*0.25)+(pct_action*0.20)+(pct_subject*0.10)+(pct_src*0.10)+(pct_dest*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_src_user pct_recipient pct_action pct_subject pct_src pct_dest coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <row depends="$mode_live$,$tab_cim$">
-    <panel>
-      <title>Network Resolution (DNS) (live)</title>
-      <table>
-        <search>
-          <query>| tstats summariesonly=true count as total from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ by index sourcetype
-| append [ | tstats summariesonly=true count as has_query from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.query!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_answer from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.answer!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_reply_code from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.reply_code!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_src from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.src!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_dest from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.dest!="unknown" by index sourcetype ]
-| append [ | tstats summariesonly=true count as has_record_type from datamodel=Network_Resolution where index=$index_filter$ sourcetype=$sourcetype_filter$ DNS.record_type!="unknown" by index sourcetype ]
-| stats sum(total) as total, sum(has_query) as has_query, sum(has_answer) as has_answer, sum(has_reply_code) as has_reply_code, sum(has_src) as has_src, sum(has_dest) as has_dest, sum(has_record_type) as has_record_type by index sourcetype
-| eval pct_query=round(100*has_query/total,2), pct_answer=round(100*has_answer/total,2), pct_reply_code=round(100*has_reply_code/total,2), pct_src=round(100*has_src/total,2), pct_dest=round(100*has_dest/total,2), pct_record_type=round(100*has_record_type/total,2)
-| eval coverage_score=round((pct_query*0.30)+(pct_answer*0.20)+(pct_reply_code*0.15)+(pct_src*0.15)+(pct_dest*0.10)+(pct_record_type*0.10),2)
-| eval investigation_flag=case(coverage_score&lt;20,"CRITICAL LOW",coverage_score&lt;50,"VERY LOW",coverage_score&lt;80,"LOW",true(),"OK")
-| table index sourcetype total pct_query pct_answer pct_reply_code pct_src pct_dest pct_record_type coverage_score investigation_flag
-| sort coverage_score</query>
-          <earliest>$time_range.earliest$</earliest>
-          <latest>$time_range.latest$</latest>
-        </search>
-        <option name="refresh.display">progressbar</option>
-      </table>
-    </panel>
-  </row>
-
-  <!-- ====================================================
        TAB 3 - How to read this
        ==================================================== -->
   <row depends="$tab_help$">
     <panel>
       <title>How to read this dashboard</title>
       <html>
+        <h3>Executive summary</h3>
+        <p>Each count is one sourcetype in one tenant index (the same sourcetype in two indexes counts twice). It covers every sourcetype seen in the last 7 days plus every sourcetype in the contract master. <b>Contracts complete</b> means a SIEM contract exists for the sourcetype: on this tenant's index, or shared from another AE or Core that already has a contract for the same sourcetype (the SIEM team has approved it, so it is cataloged too). <b>Needs contract</b> is the remaining work. Together they make up <b>Sourcetypes tracked</b>. Inside each stage, every sourcetype has exactly one status, the first step it has not passed, so each row of tiles adds up to its headline tile. Click any tile, or a row in the status summary, to list those sourcetypes on the reconciliation tab.</p>
+        <table class="table table-condensed">
+          <tr><th>Stage</th><th>Status</th><th>Meaning</th><th>Owner of the next step</th></tr>
+          <tr><td>Needs contract</td><td>Malformed or rejected</td><td>The sourcetype name is raw event text, or the sourcetype was reviewed and rejected.</td><td>Splunk admin / tenant AE</td></tr>
+          <tr><td>Needs contract</td><td>Ingested - no contract</td><td>Data is arriving, but no contract exists for this sourcetype anywhere.</td><td>Tenant AE + SIEM validation</td></tr>
+          <tr><td>Contract complete</td><td>Contracted - no data seen</td><td>Contracted, but no data arrived in 7 days.</td><td>Tenant AE</td></tr>
+          <tr><td>Contract complete</td><td>CIM normalization gap</td><td>CIM score under 50, or expected to feed a data model it does not reach.</td><td>Normalization team</td></tr>
+          <tr><td>Contract complete</td><td>Awaiting CDE approval</td><td>Everything else is done; CDE has not signed off.</td><td>CDE</td></tr>
+          <tr><td>Contract complete</td><td>Fully onboarded</td><td>Contracted, flowing, CIM normalized and CDE approved. Contracted, flowing datasets - including shared contracts - are added to the catalog automatically every 2 hours (DC-00f), so there is no separate cataloging step.</td><td>-</td></tr>
+        </table>
+        <p>These differ from the Catalog home page on purpose: that page counts datasets (tenant + sourcetype) in the catalog and shadow datasets seen in the last 24 hours. This page counts sourcetypes per tenant index over 7 days, against the contract master.</p>
+        <p><b>Progress over time</b> is filled by DC-102, which saves the counts once a day. It keeps only the latest snapshot per day, so rerunning DC-102 replaces that day's bar.</p>
+
         <h3>Sourcetype reconciliation</h3>
         <p>Lists every sourcetype the tenant sent in the last 7 days, plus every sourcetype in the contract master for that tenant, so gaps show in both directions. Each row is checked against the contract master (GitHub sync, DC-37), the catalog, sourcetype rejections, and the CIM scorecard (DC-101).</p>
         <table class="table table-condensed">
           <tr><th>Column</th><th>Meaning</th></tr>
           <tr><td>sourcetype_check</td><td><b>MALFORMED</b>: the name contains raw event text or a config comment, not a real sourcetype; fix it at the source. <b>REJECTED</b>: reviewed and rejected; the AE should stop sending it. <b>ok</b>: valid name.</td></tr>
           <tr><td>SIEM status / CDE status</td><td>Two separate approvals. <b>SIEM complete</b>: the SIEM validation team finished the contract and notified CDE (notification_sent is true in the contract master). <b>CDE approved</b>: CDE has signed off (cde_approval is true); anything else is <b>pending CDE</b>. The "SIEM contracts and CDE" tab lists every contract with both statuses and how long it has waited on CDE.</td></tr>
-          <tr><td>contract</td><td><b>CONTRACTED</b>: a contract exists for this sourcetype in this tenant's index. <b>OTHER TENANT ONLY</b>: contracted elsewhere, not for this tenant. <b>NO CONTRACT</b>: data is being ingested with no contract.</td></tr>
+          <tr><td>contract</td><td><b>CONTRACTED</b>: a contract exists for this sourcetype in this tenant's index. <b>CONTRACTED - SHARED</b>: no contract on this tenant's index, but another AE or Core holds one for the same sourcetype (contract_held_by names it); it counts as contracted and is cataloged. <b>NO CONTRACT</b>: data is being ingested with no contract.</td></tr>
           <tr><td>cde_approved</td><td>Whether CDE has approved the contract (<b>pending</b> until the contract master says true).</td></tr>
           <tr><td>expected_cim</td><td>The data models the contract or the catalog says this sourcetype should feed.</td></tr>
           <tr><td>cim_score / cim_flag</td><td>The best CIM field coverage score for this sourcetype (see below). <b>NOT IN SCORED MODELS</b> means none of its events reached the 11 data models the scorecard (DC-101a-k) covers, usually because it is not mapped to any CIM data model (or is not tagged for one).</td></tr>
           <tr><td>priority</td><td><b>HIGH</b>: malformed or rejected sourcetype, or data ingested with no contract. <b>MEDIUM</b>: any other gap. <b>OK</b>: no gap.</td></tr>
-          <tr><td>gap</td><td>The single most important action for the row, in priority order: sourcetype problem, no data, no contract, contract for another tenant only, not cataloged, CIM gap, awaiting CDE.</td></tr>
+          <tr><td>gap</td><td>The single most important action for the row, in priority order: sourcetype problem, no data, no contract, CIM gap, awaiting CDE.</td></tr>
         </table>
 
         <h3>CIM field coverage score</h3>
@@ -667,7 +640,7 @@
 
         <h3>Limits</h3>
         <ul>
-          <li>Fast mode shows the latest score for each sourcetype. Each data model is re-scored every 4 hours from the previous 4 hours of data; a sourcetype that goes quiet keeps its last score (see the checked column) for up to 7 days, then drops off.</li>
+          <li>The scorecard shows the latest score for each sourcetype. Each data model is re-scored twice a day (01:00 and 13:00) from the previous 4 hours of data; a sourcetype that goes quiet keeps its last score (see the checked column) for up to 7 days, then drops off.</li>
           <li>Only accelerated data counts (summariesonly=true).</li>
           <li>Eleven data models are scored: Authentication, Alerts, Network_Traffic, Network_Sessions, Intrusion_Detection, Malware, Endpoint (Processes), Web, Change, Email, Network_Resolution (DNS). Others (for example DLP or Vulnerabilities) are not.</li>
         </ul>
