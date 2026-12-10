@@ -156,6 +156,7 @@
       <table>
         <search>
           <query><![CDATA[| inputlookup dc_datasets_lookup
+| `dc_counted_only`
 | eval uhgid=lower(uhgid)
 | lookup dc_observed_lookup dataset_id OUTPUT last_seen
 | `dc_splunk2_scope`

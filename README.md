@@ -1,4 +1,4 @@
-# Cyber Data & Detection Catalog - v0.10.3
+# Cyber Data & Detection Catalog - v0.11.1
 
 Install: copy `cyber_data_catalog/` to `$SPLUNK_HOME/etc/apps/` and restart, or
 upload the tarball via Apps -> Manage Apps -> Install app from file.
@@ -24,6 +24,8 @@ On a fresh install, review the macros below before the first scheduled run.
    Nothing else works until it has run — 20+ searches read `dc_datasets_lookup`.
    Safe to re-run: it merges, preserving any owner/tier/contract a person has already set.
 2. **Enable and run `DC - 00b`** for `dc_feeds`. Same merge behaviour.
+2a. **Enable and run `DC - 38e`** once after `DC - 00f`. Every dataset count filters through it
+   (`dc_counted_only`); until it has run, dataset counts show 0.
 2b. **Enable `DC - 00c`** (integrity check) *before* enabling any other writer search.
 3. Create index `summary_datacatalog` (Cloud admin UI on Splunk Cloud).
 3b. Review `dc_index_registry_seed.csv` and `dc_index_placement_rules_seed.csv` — these encode
@@ -214,6 +216,40 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 ```
 
 ## Changelog
+### 0.11.1
+- DC-38e now writes one row per live **index + sourcetype** pair (the dataset grain), with classes
+  CONTRACTED (own contract), NEEDS_AE_ADDED (sourcetype approved under another AE's/Core's contract, this
+  AE not on it), SHADOW (no contract for the sourcetype anywhere), REJECTED, MALFORMED.
+- Catalog Browse headline tiles: **Datasets cataloged** = live pairs that are not rejected or malformed;
+  **SIEM contracts completed** = completed rows in `dc_contract_master`; **% Complete** = completed /
+  cataloged; new **Needs AE added to an existing contract**; **Shadow** = no contract anywhere. Tenant and
+  sourcetype filters apply to these tiles.
+- `dc_counted_only` now keeps any dataset with a live, non-rejected, non-malformed pair (not just contracted).
+- Catalog Browse headline (final): **Datasets cataloged** (contracted + matches an existing contract), **Shadow datasets**
+  (no matching contract), **% Complete** (cataloged / cataloged + shadow) and **Unique sourcetypes**. Contract counts and
+  owner coverage are on the CIM Command Center and Auditor. The Domain and Tier filters apply to the catalog tables only.
+- DC-38e writes nothing when the classification comes back empty (`override_if_empty=false`), so a failed run cannot zero
+  every count.
+
+### 0.11.0
+- Dataset counts now come from what is live and contracted, not from the seed. New `DC - 38e - Platform
+  dataset classification` (every 2h at :35) classes every live (tenant, sourcetype) dataset as CATALOGED
+  (SIEM contract, this tenant or shared), SHADOW (no contract anywhere), REJECTED or MALFORMED, including
+  datasets that already have a `dc_datasets` record. Rejection wins over a contract.
+- `dc_datasets` and its seed stay as the ownership and mapping record (owners, tiers, gates, Splunk 2.0
+  scope) but no longer decide what is counted. New macro `dc_counted_only` (keep CATALOGED) is applied to
+  Catalog Browse, Data Health, Detection Health (Splunk 2.0 scope), Auditor Rollup, `dc_auditor_rollup`,
+  `dc_domain_vis_det` and DC-50. New macro `dc_seed_not_counted` lists records that do not count, with the reason.
+- Catalog Browse: Shadow tile reads DC-38e (live, no contract, cataloged or not); Malformed/Rejected panel
+  includes cataloged datasets; new panel "In the catalog/seed but not counted" links to the reject form.
+- CIM recon (`dc_cim_recon`, DC-105): a rejected or malformed sourcetype lands in "Malformed or rejected"
+  even when it has a contract; `in_catalog` means counted, not "has a seed record".
+- Reject Sourcetype form: lists every live sourcetype (cataloged, shadow, seed-only) instead of only
+  Unmatched/Novel; adds Restore (status=restored, kept by DC-38b's merge); shows every dataset affected and
+  the current rejection list; re-runs DC-38e, DC-38 and DC-105 right after a write.
+- Left on the full catalog on purpose: offboarding readiness (DC-81, Coverage/Cost panel), orphan detection
+  (DC-80), dataset/impact pickers, schema, dependency and outage searches - these must see every record.
+
 ### 0.10.3
 Ten domains. `dc_cim_domain_map` now places index families in Endpoint (edr, appcontrol, printer), Compute / Server
 (os, virtualization), Web / Application (waf, app, weblogs, api, cicd_registry), Cloud (aws, azure, gcp, cspm, oci,

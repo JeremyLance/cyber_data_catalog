@@ -5,6 +5,7 @@
   <!-- Loaded once per page view (refreshes every 30 minutes; DC-01 updates the data every 4 hours); panels post-process it. -->
   <search id="health">
     <query>| inputlookup dc_datasets_lookup where status="active"
+| `dc_counted_only`
 | lookup dc_contracts_lookup dataset_id OUTPUT max_silence_minutes expected_events_min sla_response_minutes notify_channel
 | `dc_default_silence`
 | lookup dc_observed_lookup dataset_id OUTPUT last_seen events_24h events_12h

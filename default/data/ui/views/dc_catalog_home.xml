@@ -6,6 +6,7 @@
        these, so changing a filter does not re-read the collections. -->
   <search id="catalog">
     <query>| inputlookup dc_datasets_lookup
+| `dc_counted_only`
 | eval domain=if(isnull(domain) OR domain="","(none)",domain), declared_tier=if(isnull(declared_tier) OR declared_tier="","(none)",declared_tier)
 | `dc_contract_state`
 | `dc_effective_gates`
@@ -20,6 +21,12 @@
   <search id="contracts">
     <query>| `dc_contracts_enriched`
 | fields uhgid index sourcetype ae_name contract_issue siem_status siem_completed_epoch</query>
+    <earliest>-1m</earliest>
+  </search>
+  <!-- v0.11.1: live index + sourcetype pairs from DC-38e - the grain for the headline tiles -->
+  <search id="platform">
+    <query>| inputlookup dc_platform_classification_lookup
+| fields dataset_id uhgid index sourcetype platform_class events_7d in_seed</query>
     <earliest>-1m</earliest>
   </search>
   <search id="shadow">
@@ -82,36 +89,23 @@
   <row>
     <panel>
       <single>
-        <title>Datasets cataloged</title>
-        <search base="catalog"><query>| where status="active" | search uhgid=$tenant|s$ domain=$domain|s$ declared_tier=$tier|s$ sourcetype=*$st$* | stats count</query></search>
+        <title>Datasets cataloged (contracted + matches an existing contract)</title>
+        <search base="platform"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | where platform_class IN ("CONTRACTED","NEEDS_AE_ADDED") | stats count</query></search>
       </single>
     </panel>
     <panel>
       <single>
-        <title>Owner coverage</title>
-        <search base="catalog"><query>| where status="active" | search uhgid=$tenant|s$ domain=$domain|s$ declared_tier=$tier|s$ sourcetype=*$st$* | eval o=if(isnotnull(technical_owner) AND technical_owner!="",1,0) | stats sum(o) as owned, count as total | eval pct=if(total=0,0,round(owned/total*100,1)) | fields pct</query></search>
-        <option name="unit">%</option>
-        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
-        <option name="rangeValues">[70,95]</option>
+        <title>Shadow datasets (no matching contract)</title>
+        <search base="platform"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | where platform_class="SHADOW" | stats count</query></search>
+        <option name="rangeColors">["0x53a051","0xf8be34","0xdc4e41"]</option>
+        <option name="rangeValues">[0,3]</option>
         <option name="useColors">1</option>
       </single>
     </panel>
     <panel>
       <single>
-        <title>SIEM contracts completed</title>
-        <search base="contracts"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | where siem_status="SIEM complete" | stats count</query></search>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Completed in the last 30 days</title>
-        <search base="contracts"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | where siem_status="SIEM complete" AND siem_completed_epoch&gt;=relative_time(now(),"-30d@d") | stats count</query></search>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Datasets covered by a SIEM contract</title>
-        <search base="catalog"><query>| where status="active" | search uhgid=$tenant|s$ domain=$domain|s$ declared_tier=$tier|s$ sourcetype=*$st$* | eval c=if(siem_status="SIEM complete",1,0) | stats sum(c) as ok, count as total | eval pct=if(total=0,0,round(ok/total*100,1)) | fields pct</query></search>
+        <title>% Complete (cataloged / total datasets)</title>
+        <search base="platform"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | stats count(eval(platform_class IN ("CONTRACTED","NEEDS_AE_ADDED"))) as cataloged, count(eval(platform_class IN ("CONTRACTED","NEEDS_AE_ADDED","SHADOW"))) as total | eval pct=if(total=0,0,round(cataloged/total*100,1)) | fields pct</query></search>
         <option name="unit">%</option>
         <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
         <option name="rangeValues">[50,90]</option>
@@ -120,11 +114,8 @@
     </panel>
     <panel>
       <single>
-        <title>Shadow datasets (observed, not cataloged)</title>
-        <search base="shadow"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | stats dc(dataset_id)</query></search>
-        <option name="rangeColors">["0x53a051","0xf8be34","0xdc4e41"]</option>
-        <option name="rangeValues">[0,3]</option>
-        <option name="useColors">1</option>
+        <title>Unique sourcetypes (cataloged + shadow)</title>
+        <search base="platform"><query>| search uhgid=$tenant|s$ sourcetype=*$st$* | where platform_class IN ("CONTRACTED","NEEDS_AE_ADDED","SHADOW") | stats dc(sourcetype)</query></search>
       </single>
     </panel>
   </row>
@@ -224,11 +215,31 @@
     <panel>
       <title>Malformed or rejected sourcetypes by tenant - needs source-side cleanup</title>
       <table>
-        <search base="shadow"><query>| search uhgid=$tenant|s$ | where classification IN ("MALFORMED_SOURCETYPE","REJECTED") | stats sum(events_24h) as events_24h, dc(sourcetype) as distinct_bad_sourcetypes, values(classification) as classification by uhgid | sort - events_24h</query></search>
+        <search><query>| inputlookup dc_platform_classification_lookup | search uhgid=$tenant|s$ | where platform_class IN ("MALFORMED","REJECTED") | stats sum(events_7d) as events_7d, dc(sourcetype) as distinct_bad_sourcetypes, values(platform_class) as classification by uhgid | sort - events_7d</query><earliest>-1m</earliest></search>
         <option name="count">10</option>
         <format type="color" field="classification">
-          <colorPalette type="map">{"MALFORMED_SOURCETYPE":#DC4E41,"REJECTED":#F1813F}</colorPalette>
+          <colorPalette type="map">{"MALFORMED":#DC4E41,"REJECTED":#F1813F}</colorPalette>
         </format>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>In the catalog/seed but not counted - ownership record only (click a row to reject the sourcetype)</title>
+      <table>
+        <search><query>| `dc_seed_not_counted`
+| search uhgid=$tenant|s$ sourcetype=*$st$*
+| table dataset_id ae_name sourcetype index technical_owner not_counted_reason events_7d
+| sort not_counted_reason - events_7d</query><earliest>-1m</earliest></search>
+        <option name="count">10</option>
+        <option name="drilldown">cell</option>
+        <format type="color" field="not_counted_reason">
+          <colorPalette type="map">{"Live but no SIEM contract":#DC4E41,"Sourcetype rejected":#F1813F,"Malformed sourcetype name":#AF575A,"No data in 7 days":#708794}</colorPalette>
+        </format>
+        <drilldown>
+          <link target="_blank">/app/cyber_data_catalog/dc_sourcetype_reject?form.sourcetype=$row.sourcetype$</link>
+        </drilldown>
       </table>
     </panel>
   </row>

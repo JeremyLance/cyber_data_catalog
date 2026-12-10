@@ -116,6 +116,9 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%2038%20-%20Shadow%20dataset%20classification]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%2038e%20-%20Platform%20dataset%20classification]
+owner = svc_datacatalog
+
 [savedsearches/DC%20-%2038b%20-%20Load%20or%20refresh%20sourcetype%20rejection%20seed]
 owner = svc_datacatalog
 
