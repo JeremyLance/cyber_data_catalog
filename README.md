@@ -1,4 +1,4 @@
-# Cyber Data & Detection Catalog - v0.11.1
+# Cyber Data & Detection Catalog - v0.11.2
 
 Install: copy `cyber_data_catalog/` to `$SPLUNK_HOME/etc/apps/` and restart, or
 upload the tarball via Apps -> Manage Apps -> Install app from file.
@@ -216,6 +216,18 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 ```
 
 ## Changelog
+### 0.11.2
+- Contract coverage by unique sourcetype. New macro `dc_contract_st_status`: one row per sourcetype in the contract master
+  (multi-value cells split), platform-wide, with **Active** (live sec_* pair in 7 days classed CONTRACTED or NEEDS_AE_ADDED by
+  DC-38e), **Stopped** (seen before, nothing in 7 days), **Never received**, **Live off sec_*** and **Mismatch** (live but
+  classed SHADOW/REJECTED/MALFORMED).
+- New `DC - 107 - Contract coverage by sourcetype daily snapshot` (06:55) saves it to summary_datacatalog
+  source=dc_contract_st_status for "Newly stopped this week", "Back online this week" and the 90-day trend.
+- CIM Command Center (Sourcetype reconciliation): new contract coverage rows at the top - Approved, Active, Stopped, Never
+  received, Mismatch / off sec_*, Newly stopped, Back online, trend - each clickable to a sourcetype list with tenants,
+  indexes, last seen and the change this week.
+- Auditor: headline tile "Approved sourcetypes active" (N of M) and five scorecard rows under 1. SIEM Normalization.
+
 ### 0.11.1
 - DC-38e now writes one row per live **index + sourcetype** pair (the dataset grain), with classes
   CONTRACTED (own contract), NEEDS_AE_ADDED (sourcetype approved under another AE's/Core's contract, this

@@ -3,6 +3,7 @@
   <description>SIEM validation view: every sourcetype a tenant sends, whether it is contracted and cataloged, and how well it is CIM-normalized. Pick a Section at the top: Sourcetype reconciliation, SIEM contracts and CDE, CIM field coverage (CIM-ready matrix and CIM Field Check), or How to read this.</description>
 
   <init>
+    <set token="cst_label">all statuses</set>
     <set token="cim_label">All AEs</set>
     <set token="d_domain_label">all domains</set>
     <set token="fc_note">Pick a sourcetype to start.</set>
@@ -99,6 +100,22 @@
        sourcetype in the contract master for the tenant, so
        gaps show in both directions.
        ==================================================== -->
+  <search id="cst">
+    <query>| `dc_contract_st_status`</query>
+    <earliest>-1m</earliest>
+    <latest>now</latest>
+  </search>
+  <search id="cst_hist">
+    <query>index=summary_datacatalog source="dc_contract_st_status" earliest=-10d
+| eval day=relative_time(snapshot,"@d") | eventstats max(snapshot) as ls by day | where snapshot=ls
+| eventstats max(day) as latest
+| eval w=case(day=latest,"now", abs(day-(latest-604800))&lt;43200,"wk")
+| where isnotnull(w)
+| stats values(eval(if(w="now",st_group,null()))) as now_s values(eval(if(w="wk",st_group,null()))) as wk_s by sourcetype
+| eval change=case(isnull(wk_s),"new", now_s!="Active" AND wk_s="Active","Newly stopped", now_s="Active" AND wk_s!="Active","Back online", 1=1,"same")</query>
+    <earliest>-10d</earliest>
+    <latest>now</latest>
+  </search>
   <search id="cim_rows">
     <query>| `dc_cim_domain_rows`</query>
     <earliest>-1m</earliest>
@@ -178,6 +195,151 @@
        status tiles add up to that stage's headline tile.
        Click a tile to list its sourcetypes on the reconciliation tab.
        ==================================================== -->
+  <!-- v0.11.2: contract coverage by unique sourcetype (dc_contract_st_status, DC-107 daily history) -->
+  <row depends="$tab_recon$">
+    <panel>
+      <html>
+        <p style="margin:0"><b>Contract coverage - unique sourcetypes (platform-wide).</b> Each count is one sourcetype in the contract master, however many tenants or indexes it is contracted for. <b>Active</b> = data on a sec_* index in the last 7 days. <b>Stopped</b> = had data before, nothing in 7 days. <b>Never received</b> = contracted, no data ever seen. Click a tile to list the sourcetypes. The index x sourcetype tiles further down count the same work at the finer grain.</p>
+      </html>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Approved sourcetypes</title>
+        <search base="cst"><query>| stats count</query></search>
+        <option name="underLabel">unique sourcetypes in the contract master</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="cst_filter">*</set>
+          <set token="cst_label">Approved sourcetypes</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Active</title>
+        <search base="cst"><query>| where st_group="Active" | stats count</query></search>
+        <option name="underLabel">live in the last 7 days</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="cst_filter">Active</set>
+          <set token="cst_label">Active</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Stopped</title>
+        <search base="cst"><query>| where st_group="Stopped" | stats count</query></search>
+        <option name="underLabel">had data, none in 7 days</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <drilldown>
+          <set token="cst_filter">Stopped</set>
+          <set token="cst_label">Stopped</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Never received</title>
+        <search base="cst"><query>| where st_group="Never received" | stats count</query></search>
+        <option name="underLabel">contracted, no data ever seen</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xf1813f"]</option>
+        <drilldown>
+          <set token="cst_filter">Never received</set>
+          <set token="cst_label">Never received</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Mismatch / off sec_*</title>
+        <search base="cst"><query>| where st_group="Mismatch" OR st_group="Live off sec_*" | stats count</query></search>
+        <option name="underLabel">live, but not counted - check the contract or index</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xf8be34"]</option>
+        <drilldown>
+          <set token="cst_filter">Mismatch</set>
+          <set token="cst_label">Mismatch / off sec_*</set>
+        </drilldown>
+      </single>
+    </panel>
+  </row>
+  <row depends="$tab_recon$">
+    <panel>
+      <single>
+        <title>Newly stopped this week</title>
+        <search base="cst_hist"><query>| where change="Newly stopped" | stats count</query></search>
+        <option name="underLabel">Active 7 days ago, not active now (DC-107)</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[0]</option>
+        <option name="rangeColors">["0x53a051","0xdc4e41"]</option>
+        <drilldown>
+          <set token="cst_filter">Newly stopped</set>
+          <set token="cst_label">Newly stopped this week</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Back online this week</title>
+        <search base="cst_hist"><query>| where change="Back online" | stats count</query></search>
+        <option name="underLabel">not active 7 days ago, active now (DC-107)</option>
+        <option name="colorMode">none</option>
+        <drilldown>
+          <set token="cst_filter">Back online</set>
+          <set token="cst_label">Back online this week</set>
+        </drilldown>
+      </single>
+    </panel>
+    <panel>
+      <title>Approved sourcetypes over time (DC-107 daily)</title>
+      <chart>
+        <search><query>index=summary_datacatalog source="dc_contract_st_status"
+| eval day=relative_time(snapshot,"@d") | eventstats max(snapshot) as ls by day | where snapshot=ls
+| eval _time=day
+| timechart span=1d dc(sourcetype) as "Approved" dc(eval(if(st_group="Active",sourcetype,null()))) as "Active" dc(eval(if(st_group="Stopped",sourcetype,null()))) as "Stopped" dc(eval(if(st_group="Never received",sourcetype,null()))) as "Never received"</query><earliest>-90d@d</earliest><latest>now</latest></search>
+        <option name="charting.chart">line</option>
+        <option name="charting.axisTitleX.visibility">collapsed</option>
+        <option name="height">200</option>
+      </chart>
+    </panel>
+  </row>
+  <row depends="$tab_recon$,$cst_filter$">
+    <panel>
+      <title>Approved sourcetypes - $cst_label$</title>
+      <input type="link" token="cst_close">
+        <label></label>
+        <choice value="x">Close</choice>
+        <change><unset token="cst_filter"></unset><unset token="form.cst_close"></unset></change>
+      </input>
+      <table>
+        <search><query><![CDATA[| `dc_contract_st_status`
+| append [search index=summary_datacatalog source="dc_contract_st_status" earliest=-10d | eval day=relative_time(snapshot,"@d") | eventstats max(snapshot) as ls by day | where snapshot=ls | eventstats max(day) as latest | eval w=case(day=latest,"now", abs(day-(latest-604800))<43200,"wk") | where isnotnull(w) | stats values(eval(if(w="now",st_group,null()))) as now_s values(eval(if(w="wk",st_group,null()))) as wk_s by sourcetype | eval change=case(isnull(wk_s),"new", now_s!="Active" AND wk_s="Active","Newly stopped", now_s="Active" AND wk_s!="Active","Back online", 1=1,"same") | fields sourcetype change wk_s]
+| stats first(*) as * by sourcetype
+| where isnotnull(st_status)
+| eval tile_group=if(st_group="Live off sec_*","Mismatch",st_group)
+| search tile_group="$cst_filter$" OR change="$cst_filter$"
+| sort status_order - days_since_seen sourcetype
+| table sourcetype st_status contract_tenants contract_indexes active_indexes events_7d last_seen_day days_since_seen first_seen_day wk_s change
+| rename sourcetype as "Sourcetype", st_status as "Status", contract_tenants as "Contract tenants", contract_indexes as "Contract indexes", active_indexes as "Live on", events_7d as "Events 7d", last_seen_day as "Last seen", days_since_seen as "Days since seen", first_seen_day as "First seen", wk_s as "Status 7 days ago", change as "Change this week"]]></query><earliest>-10d</earliest><latest>now</latest></search>
+        <option name="count">15</option>
+        <option name="wrap">true</option>
+        <format type="color" field="Status"><colorPalette type="expression">case(value=="Active","#53A051", value=="Stopped","#DC4E41", value=="Never received","#F1813F", 1==1,"#F8BE34")</colorPalette></format>
+        <format type="number" field="Events 7d"><option name="precision">0</option><option name="useThousandSeparators">true</option></format>
+      </table>
+    </panel>
+  </row>
   <row depends="$tab_recon$">
     <panel>
       <html>

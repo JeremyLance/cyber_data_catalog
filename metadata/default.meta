@@ -263,3 +263,5 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%20101z%20-%20CIM%20coverage%20scorecard%20-%20prune%20stale%20rows]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%20107%20-%20Contract%20coverage%20by%20sourcetype%20daily%20snapshot]
+owner = svc_datacatalog

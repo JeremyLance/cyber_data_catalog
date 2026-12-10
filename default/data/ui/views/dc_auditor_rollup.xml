@@ -103,7 +103,7 @@
       <html>
         <div style="border-left:6px solid #FF612B;background:#1f2428;padding:6px 12px;margin:0">
           <div style="font-size:15px;font-weight:700">Visibility and normalization - SIEM team</div>
-          <div style="font-size:12px">$aes_label$, counted in catalog datasets. Is the data under a SIEM contract, flowing into Splunk, and CIM normalized? Visibility = contract complete and data seen in the last 24 hours.</div>
+          <div style="font-size:12px">$aes_label$, counted in catalog datasets. Is the data under a SIEM contract, flowing into Splunk, and CIM normalized? Visibility = contract complete and data seen in the last 24 hours. Approved sourcetypes active counts unique contracted sourcetypes platform-wide.</div>
         </div>
       </html>
     </panel>
@@ -158,6 +158,15 @@
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
         <option name="underLabel">same rule as Visibility by Domain</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Approved sourcetypes active</title>
+        <search><query>| `dc_contract_st_status` | stats count as a, count(eval(st_group="Active")) as act | eval v=act." of ".a | fields v</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="underLabel">unique contracted sourcetypes live in 7 days (platform-wide)</option>
+        <option name="colorMode">none</option>
+        <drilldown><link target="_blank">/app/cyber_data_catalog/dc_cim_coverage_command_center?form.tab=recon</link></drilldown>
       </single>
     </panel>
   </row>
@@ -248,6 +257,7 @@
 | lookup dc_ae_program uhgid OUTPUT ae_name as p22 | where uhgid!="core" AND ("$aes$"="all" OR isnotnull(p22))
 | stats count as total, sum(eval(if(siem_status="SIEM complete",1,0))) as siem, sum(eval(if(cde_status="CDE approved",1,0))) as cde, sum(eval(if(siem_status="SIEM complete" AND cde_status!="CDE approved",1,0))) as pend, avg(days_waiting_on_cde) as wait
 | eval rows=mvappend("1|Contracts in the contract master (AE tenants, excl. Core)|".total, "2|SIEM validation complete|".siem, "3|CDE approved|".cde, "4|Pending CDE (SIEM complete, not CDE approved)|".pend, "5|Average days waiting on CDE|".round(coalesce(wait,0),0)), team="1. SIEM Normalization (contracts)", source="dc_contract_master, AEs per the AEs filter"
+| append [| `dc_contract_st_status` | stats count as a, count(eval(st_group="Active")) as act, count(eval(st_group="Stopped")) as stp, count(eval(st_group="Never received")) as nev, count(eval(st_group="Mismatch" OR st_group="Live off sec_*")) as mis | eval rows=mvappend("6|Approved sourcetypes (unique, platform-wide)|".a, "7|Approved sourcetypes active (7 days)|".act, "8|Approved sourcetypes stopped (had data, none in 7 days)|".stp, "9|Approved sourcetypes never received|".nev, "10|Approved sourcetypes live but not counted (mismatch or off sec_*)|".mis), team="1. SIEM Normalization (contracts)", source="dc_contract_st_status (platform-wide)"]
 | append [search index=summary_datacatalog source="dc_cim_progress" earliest=-10d | eventstats max(snapshot) as ls | where snapshot=ls | lookup dc_ae_program uhgid OUTPUT ae_name as p22 | where uhgid!="core" AND ("$aes$"="all" OR isnotnull(p22)) | stats sum(eval(if(stage!="Remove from platform",count,0))) as total, sum(eval(if(status_bucket="Fully onboarded",count,0))) as done, sum(eval(if(status_bucket="CIM normalization gap",count,0))) as cimgap, sum(eval(if(stage="Needs contract",count,0))) as needs, sum(eval(if(stage="Remove from platform",count,0))) as remove | eval rows=mvappend("1|Sourcetypes tracked (tenant x sourcetype)|".total, "2|Fully onboarded|".done, "3|CIM normalization gap|".cimgap, "4|Needs a contract|".needs, "5|Remove from platform (malformed or rejected, not counted)|".remove), team="2. CIM Normalization (CIM Command Center)", source="DC-102 latest snapshot, AEs per the AEs filter"]
 | append [| `dc_cim_domain_rows` | where domain!="Unmapped" | lookup dc_ae_program uhgid OUTPUT ae_name as p22 | where scope="core" OR "$aes$"="all" OR isnotnull(p22) | stats avg(score) as a by scope tenant domain | stats avg(a) as d by scope domain | stats avg(eval(if(scope="tenant",d,null()))) as ae avg(eval(if(scope="core",d,null()))) as core | eval rows=mvappend("6|CIM domain average - AEs (%)|".round(ae,1), "7|CIM domain average - Core incl. BP legacy (%)|".round(core,1)), team="2. CIM Normalization (CIM Command Center)", source="DC-105 snapshot (CIM Domains section)"]
 | append [| `dc_cirt_detection_status` | stats count as total, sum(eval(if(live_order>=3,1,0))) as enabled, sum(eval(if(live_order>=6,1,0))) as mapped, sum(eval(if(live_order=7,1,0))) as healthy | eval rows=mvappend("1|CIRT approved detections|".total, "2|Enabled in Splunk|".enabled, "3|Mapped to ATT&CK|".mapped, "4|Healthy now|".healthy), team="3. CIRT detections", source="dc_cirt_approved_detections + DC-43/63 (platform-wide)"]
