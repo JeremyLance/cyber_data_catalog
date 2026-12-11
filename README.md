@@ -226,7 +226,8 @@ index=_internal sourcetype=scheduler app=cyber_data_catalog status=skipped earli
 - CIM Command Center (Sourcetype reconciliation): new contract coverage rows at the top - Approved, Active, Stopped, Never
   received, Mismatch / off sec_*, Newly stopped, Back online, trend - each clickable to a sourcetype list with tenants,
   indexes, last seen and the change this week.
-- Auditor: headline tile "Approved sourcetypes active" (N of M) and five scorecard rows under 1. SIEM Normalization.
+- Auditor headline row 1 (AEs only - Top 22 or All): Datasets cataloged, Shadow datasets and SIEM Normalization complete use the Browse page terms and math (live index x sourcetype pairs from DC-38e, so Browse minus the Auditor = Core); Visibility and CIM Normalization are labeled "% of cataloged datasets"; Approved sourcetypes active is a % of unique contracted sourcetypes, platform-wide. The header bar states the scope. Five scorecard rows under 1. SIEM Normalization.
+- Auditor polish: one AEs in view tile (with the count of other AEs), short under-labels, red/amber/green (under 50 / 50-79 / 80+) on every % tile, Datasets cataloged and Shadow open the Browse page for the AEs in view, a Shadow by AE table in Overview, and a "SIEM Normalization (live pairs)" line on Progress over time - dc_auditor_rollup now carries plat_cataloged, plat_shadow and m_siem_platform per AE and DC-103 saves them daily.
 
 ### 0.11.1
 - DC-38e now writes one row per live **index + sourcetype** pair (the dataset grain), with classes

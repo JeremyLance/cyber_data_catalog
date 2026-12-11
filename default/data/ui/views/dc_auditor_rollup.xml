@@ -9,6 +9,7 @@
     <set token="cim_label">AEs (per the AEs filter)</set>
     <set token="d_domain_label">all domains</set>
     <set token="aes_label">Top 22 AEs</set>
+    <set token="other_ct">0</set>
   </init>
 
   <search id="rollup">
@@ -22,12 +23,29 @@
     <earliest>-1m</earliest>
     <latest>now</latest>
   </search>
+  <!-- v0.11.2: live index x sourcetype pairs (DC-38e), AEs only, same terms and math as the Browse page -->
+  <search id="plat_ae">
+    <query>| inputlookup dc_platform_classification_lookup
+| eval uhgid=lower(uhgid) | where uhgid!="core" AND uhgid!=""
+| lookup dc_ae_program uhgid OUTPUT ae_name as p22, lob as p_lob
+| where "$aes$"="all" OR isnotnull(p22)
+| fillnull value="-" p_lob
+| search uhgid="$ae$" p_lob="$lob$"
+| stats count(eval(platform_class="CONTRACTED" OR platform_class="NEEDS_AE_ADDED")) as cataloged, count(eval(platform_class="SHADOW")) as shadow
+| eval total=cataloged+shadow, pct=if(total&gt;0,round(cataloged/total*100,1),0)</query>
+    <earliest>-1m</earliest>
+    <latest>now</latest>
+  </search>
   <search id="filtered" base="rollup">
     <query>| fillnull value="-" wave lob | search lob="$lob$" uhgid="$ae$" | where "$aes$"="all" OR tracked_by!="catalog only"</query>
   </search>
   <!-- lob/ae filters only, every AE (for the Other AEs tile and the AE dropdown) -->
   <search id="filtered_all" base="rollup">
     <query>| fillnull value="-" wave lob | search lob="$lob$" uhgid="$ae$"</query>
+  </search>
+  <search id="other_aes" base="filtered_all">
+    <query>| stats count(eval(tracked_by="catalog only")) as o</query>
+    <done><set token="other_ct">$result.o$</set></done>
   </search>
   <!-- v0.10.3: the AEs filter (default Top 22 = dc_ae_program, the auditor workbook) scopes the whole page. -->
 
@@ -103,7 +121,7 @@
       <html>
         <div style="border-left:6px solid #FF612B;background:#1f2428;padding:6px 12px;margin:0">
           <div style="font-size:15px;font-weight:700">Visibility and normalization - SIEM team</div>
-          <div style="font-size:12px">$aes_label$, counted in catalog datasets. Is the data under a SIEM contract, flowing into Splunk, and CIM normalized? Visibility = contract complete and data seen in the last 24 hours. Approved sourcetypes active counts unique contracted sourcetypes platform-wide.</div>
+          <div style="font-size:12px"><b>Scope: $aes_label$ only.</b> The Browse page counts all tenants + Core, so Browse minus this page = Core. <b>Datasets cataloged, Shadow and SIEM Normalization complete</b> use the Browse page terms: live index x sourcetype pairs from the last 7 days. <b>Visibility and CIM Normalization</b> are % of the cataloged datasets (catalog rows, tenant x sourcetype). <b>Approved sourcetypes active</b> is unique contracted sourcetypes, platform-wide.</div>
         </div>
       </html>
     </panel>
@@ -113,33 +131,55 @@
       <single>
         <title>AEs in view</title>
         <search base="filtered"><query>| stats count</query></search>
-        <option name="underLabel">$aes_label$ (Top 22 = auditor workbook)</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Other AEs (not in Top 22)</title>
-        <search base="filtered_all"><query>| where tracked_by="catalog only" | stats count</query></search>
-        <option name="underLabel">ingested and cataloged - counted only when AEs = All AEs</option>
+        <option name="underLabel">$aes_label$ - $other_ct$ more AEs not in Top 22</option>
         <option name="colorMode">none</option>
       </single>
     </panel>
     <panel>
       <single>
-        <title>Datasets flowing</title>
-        <search base="filtered"><query>| stats sum(flowing) as f, sum(datasets) as d | eval pct=if(d&gt;0,round(f/d*100,1),0) | fields pct</query></search>
-        <option name="numberPrecision">0.0</option>
-        <option name="unit">%</option>
-        <option name="underLabel">cataloged datasets seen in 24h</option>
+        <title>Datasets cataloged</title>
+        <search base="plat_ae"><query>| fields cataloged</query></search>
+        <option name="underLabel">live pairs, contracted</option>
+        <option name="colorMode">none</option>
+        <drilldown><link target="_blank">/app/cyber_data_catalog/dc_catalog_home?form.tenant=$ae$</link></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Shadow datasets</title>
+        <search base="plat_ae"><query>| fields shadow</query></search>
+        <option name="underLabel">live pairs, no contract</option>
+        <option name="colorMode">none</option>
+        <drilldown><link target="_blank">/app/cyber_data_catalog/dc_catalog_home?form.tenant=$ae$</link></drilldown>
       </single>
     </panel>
     <panel>
       <single>
         <title>SIEM Normalization complete</title>
-        <search base="filtered"><query>| stats sum(siem_done) as n, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0) | fields pct</query></search>
+        <search base="plat_ae"><query>| fields pct</query></search>
+        <option name="underLabel">cataloged / (cataloged + shadow)</option>
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
-        <option name="underLabel">datasets with a completed SIEM contract (own or shared)</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Visibility (normalization + flowing)</title>
+        <search base="filtered">
+          <done><set token="flow_pct">$result.flow$</set></done>
+          <query>| stats sum(visible) as n, sum(flowing) as f, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0), flow=if(d&gt;0,round(f/d*100,1),0) | fields pct flow</query>
+        </search>
+        <option name="numberPrecision">0.0</option>
+        <option name="unit">%</option>
+        <option name="underLabel">% of cataloged: contract + data 24h ($flow_pct$% flowing)</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
     <panel>
@@ -148,25 +188,25 @@
         <search base="filtered"><query>| stats sum(g1) as n, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0) | fields pct</query></search>
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
-        <option name="underLabel">gate 1, measured (CIM score 50+) or set by a person</option>
-      </single>
-    </panel>
-    <panel>
-      <single>
-        <title>Visibility (normalization + flowing)</title>
-        <search base="filtered"><query>| stats sum(visible) as n, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0) | fields pct</query></search>
-        <option name="numberPrecision">0.0</option>
-        <option name="unit">%</option>
-        <option name="underLabel">same rule as Visibility by Domain</option>
+        <option name="underLabel">% of cataloged: CIM score 50+</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
     <panel>
       <single>
         <title>Approved sourcetypes active</title>
-        <search><query>| `dc_contract_st_status` | stats count as a, count(eval(st_group="Active")) as act | eval v=act." of ".a | fields v</query><earliest>-1m</earliest><latest>now</latest></search>
-        <option name="underLabel">unique contracted sourcetypes live in 7 days (platform-wide)</option>
-        <option name="colorMode">none</option>
+        <search><query>| `dc_contract_st_status` | stats count as a, count(eval(st_group="Active")) as act | eval pct=if(a&gt;0,round(act/a*100,1),0) | fields pct</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="underLabel">approved sourcetypes live, platform-wide</option>
+        <option name="unit">%</option>
+        <option name="numberPrecision">0.0</option>
         <drilldown><link target="_blank">/app/cyber_data_catalog/dc_cim_coverage_command_center?form.tab=recon</link></drilldown>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
   </row>
@@ -175,7 +215,7 @@
       <html>
         <div style="border-left:6px solid #002677;background:#1f2428;padding:6px 12px;margin:0">
           <div style="font-size:15px;font-weight:700">Detection and monitoring - CIRT and SOC</div>
-          <div style="font-size:12px">$aes_label$, counted in catalog datasets. Can detections run on that data, are they live, and is the SOC monitoring it? Detection-ready = visible and CIM normalized; coverage and SOC are measured from the Detection and SOC gates.</div>
+          <div style="font-size:12px"><b>Scope: $aes_label$ only, % of cataloged datasets.</b> Can detections run on that data, are they live, and is the SOC monitoring it? Detection-ready = visible and CIM normalized; coverage and SOC are measured from the Detection and SOC gates.</div>
         </div>
       </html>
     </panel>
@@ -187,7 +227,11 @@
         <search base="filtered"><query>| stats sum(det_ready) as n, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0) | fields pct</query></search>
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
-        <option name="underLabel">visible AND CIM normalized - data a detection can run on</option>
+        <option name="underLabel">% of cataloged: visible + CIM normalized</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
     <panel>
@@ -196,7 +240,11 @@
         <search base="filtered"><query>| stats sum(det_cov) as n, sum(datasets) as d, sum(det_na) as na | eval pct=if(d-na&gt;0,round(n/(d-na)*100,1),0) | fields pct</query></search>
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
-        <option name="underLabel">Detection gate Complete or Covered; No Detection Needed left out (same as domain table)</option>
+        <option name="underLabel">% needing a detection: Complete or Covered</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
     <panel>
@@ -205,13 +253,43 @@
         <search base="filtered"><query>| stats sum(g3) as n, sum(datasets) as d | eval pct=if(d&gt;0,round(n/d*100,1),0) | fields pct</query></search>
         <option name="numberPrecision">0.0</option>
         <option name="unit">%</option>
-        <option name="underLabel">gate 3 - SOC monitoring live (set by a person), incl. not needed</option>
+        <option name="underLabel">% of cataloged: SOC live (gate 3)</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeValues">[49.99,79.99]</option>
+        <option name="rangeColors">["0xdc4e41","0xf8be34","0x53a051"]</option>
       </single>
     </panel>
   </row>
 
   <!-- ============ OVERVIEW ============ -->
   <!-- ============ TEAM SCORECARD ============ -->
+  <row depends="$t_overview$">
+    <panel>
+      <title>Shadow by AE - $aes_label$ (live pairs, most shadow first; click an AE to open it on the Browse page)</title>
+      <table>
+        <search><query><![CDATA[| inputlookup dc_platform_classification_lookup
+| eval uhgid=lower(uhgid) | where uhgid!="core" AND uhgid!=""
+| lookup dc_ae_program uhgid OUTPUT ae_name as p22, lob as p_lob
+| where "$aes$"="all" OR isnotnull(p22)
+| fillnull value="-" p_lob
+| search uhgid="$ae$" p_lob="$lob$"
+| stats count(eval(platform_class="CONTRACTED" OR platform_class="NEEDS_AE_ADDED")) as cataloged, count(eval(platform_class="SHADOW")) as shadow, first(p22) as p22, values(eval(if(platform_class="SHADOW",sourcetype,null()))) as shadow_st by uhgid
+| append [| inputlookup dc_datasets_lookup | eval uhgid=lower(uhgid) | stats first(ae_name) as cat_name by uhgid]
+| stats first(*) as * by uhgid
+| where isnotnull(cataloged)
+| eval ae=coalesce(p22,cat_name,uhgid), total=cataloged+shadow, pct=if(total>0,round(100*cataloged/total,1),0), top22=if(isnotnull(p22),"yes","no"), shadow_sample=mvjoin(mvindex(shadow_st,0,4),", ")
+| sort - shadow
+| table ae uhgid top22 cataloged shadow total pct shadow_sample
+| rename ae as "AE", uhgid as "UHGID", top22 as "Top 22", cataloged as "Cataloged", shadow as "Shadow", total as "Live pairs", pct as "SIEM Normalization %", shadow_sample as "Shadow sourcetypes (sample)"]]></query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="count">10</option>
+        <option name="wrap">true</option>
+        <option name="drilldown">row</option>
+        <format type="color" field="SIEM Normalization %"><colorPalette type="expression">case(value&lt;50,"#DC4E41", value&lt;80,"#F8BE34", 1==1,"#53A051")</colorPalette></format>
+        <drilldown><link target="_blank">/app/cyber_data_catalog/dc_catalog_home?form.tenant=$row.UHGID$</link></drilldown>
+      </table>
+    </panel>
+  </row>
   <row depends="$t_overview$">
     <panel>
       <title>Average % complete by wave (measured)</title>
@@ -236,7 +314,7 @@
 | eventstats max(snapshot) as last_snapshot by day
 | where snapshot=last_snapshot
 | eval _time=day
-| timechart span=1d avg(m_ingest) as "Log ingest", avg(m_normalize) as "Normalize", avg(m_detection) as "Detection", avg(m_soc) as "SOC", avg(m_overall) as "Overall"]]></query>
+| timechart span=1d avg(m_ingest) as "Log ingest", avg(m_normalize) as "Normalize", avg(m_detection) as "Detection", avg(m_soc) as "SOC", avg(m_overall) as "Overall", eval(round(100*sum(plat_cataloged)/(sum(plat_cataloged)+sum(plat_shadow)),1)) as "SIEM Normalization (live pairs)"]]></query>
           <earliest>-97d@d</earliest>
           <latest>now</latest>
         </search>
