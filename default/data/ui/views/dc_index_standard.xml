@@ -6,17 +6,21 @@
     <set token="t_toolmap">1</set>
   </init>
 
-  <!-- v11.3: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load. Tiles and table post-process this. -->
+  <!-- v11.4: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load.
+       One row per sourcetype: the contract universe (same as CIM Command Center) + uncontracted tool-map sourcetypes. -->
   <search id="tm_base" depends="$t_toolmap$">
-    <query>| inputlookup dc_tool_map_status_lookup | eval as_of=strftime(checked,"%Y-%m-%d %H:%M") | table state canonical_tool tool_names sourcetype standard_family actual_family off_standard indexes events_7d as_of</query>
+    <query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | table contract_group contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard indexes events_7d as_of</query>
     <earliest>-1m</earliest>
     <latest>now</latest>
     <done><set token="tm_as_of">$result.as_of$</set></done>
   </search>
-  <!-- tool + family filters only (tiles ignore the state filter so they always show the full split) -->
+  <!-- tool + family filters apply everywhere -->
   <search id="tm_scoped" base="tm_base">
-    <query>| search canonical_tool="$f_tool$" standard_family="$f_fam$"</query>
+    <query>| search tool="*$f_tool$*" standard_family="$f_fam$"</query>
   </search>
+  <!-- contract tiles follow the standard-state filter; standard tiles follow the contract filter -->
+  <search id="tm_contract" base="tm_scoped"><query>| search std_state="$state$"</query></search>
+  <search id="tm_std" base="tm_scoped"><query>| search contract_group="$cstat$"</query></search>
 
   <fieldset submitButton="false" autoRun="true">
     <input type="link" token="tab" searchWhenChanged="true">
@@ -33,22 +37,29 @@
         <condition value="cost"><unset token="t_toolmap"></unset><unset token="t_findings"></unset><unset token="t_families"></unset><set token="t_cost">1</set></condition>
       </change>
     </input>
-    <input type="dropdown" token="f_tool" searchWhenChanged="true" depends="$t_toolmap$">
-      <label>Tool</label>
+    <input type="text" token="f_tool" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>Tool contains</label>
+      <default></default>
+      <initialValue></initialValue>
+    </input>
+    <input type="dropdown" token="cstat" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>Contract status</label>
       <choice value="*">All</choice>
+      <choice value="Active">Active</choice>
+      <choice value="Stopped">Stopped</choice>
+      <choice value="Never received">Never received</choice>
+      <choice value="Mismatch / off sec_*">Mismatch / off sec_*</choice>
+      <choice value="Not contracted">Not contracted</choice>
       <default>*</default>
-      <fieldForLabel>canonical_tool</fieldForLabel>
-      <fieldForValue>canonical_tool</fieldForValue>
-      <search><query>| inputlookup dc_tool_sourcetype_map | stats count by canonical_tool | sort canonical_tool</query><earliest>-1m</earliest></search>
     </input>
     <input type="dropdown" token="state" searchWhenChanged="true" depends="$t_toolmap$">
-      <label>State</label>
+      <label>Standard state</label>
       <choice value="*">All</choice>
+      <choice value="conforms">conforms</choice>
       <choice value="MISMATCH">MISMATCH</choice>
       <choice value="PARTIAL">PARTIAL</choice>
       <choice value="NO STANDARD SET">NO STANDARD SET</choice>
       <choice value="NO DATA (7d)">NO DATA (7d)</choice>
-      <choice value="conforms">conforms</choice>
       <default>*</default>
     </input>
     <input type="dropdown" token="f_fam" searchWhenChanged="true" depends="$t_toolmap$">
@@ -64,56 +75,105 @@
 
   <!-- ===== Tool Map ===== -->
   <row depends="$t_toolmap$">
+    <panel><html><div style="font-size:12px">Row 1 = <b>contract status</b> (same universe and logic as the CIM Command Center). Row 2 = <b>index standard state</b>: does the 7-day data sit in the family the standard names? <b>tool</b> comes from the tool map, else contract vendor / product (<b>tool_source</b>). Click a tile to filter. Refreshed daily by DC-15b, as of $tm_as_of$.</div></html></panel>
+  </row>
+  <row depends="$t_toolmap$">
     <panel>
-      <single><title>Tool / sourcetype pairs</title>
-        <search base="tm_scoped"><query>| stats count</query></search>
-        <option name="underLabel">in view - click to clear state</option><option name="colorMode">none</option>
+      <single><title>Approved sourcetypes</title>
+        <search base="tm_contract"><query>| search contract_group!="Not contracted" | stats count</query></search>
+        <option name="underLabel">in the contract master - click to clear</option><option name="colorMode">none</option>
+        <drilldown><set token="form.cstat">*</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Active</title>
+        <search base="tm_contract"><query>| search contract_group="Active" | stats count</query></search>
+        <option name="underLabel">live in the last 7 days</option><option name="colorMode">none</option>
+        <drilldown><set token="form.cstat">Active</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Stopped</title>
+        <search base="tm_contract"><query>| search contract_group="Stopped" | stats count</query></search>
+        <option name="underLabel">had data, none in 7 days</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#DC4E41"]</option>
+        <drilldown><set token="form.cstat">Stopped</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Never received</title>
+        <search base="tm_contract"><query>| search contract_group="Never received" | stats count</query></search>
+        <option name="underLabel">contracted, no data ever seen</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F1813F"]</option>
+        <drilldown><set token="form.cstat">Never received</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Mismatch / off sec_*</title>
+        <search base="tm_contract"><query>| search contract_group="Mismatch / off sec_*" | stats count</query></search>
+        <option name="underLabel">live, but not counted</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#DC4E41"]</option>
+        <drilldown><set token="form.cstat">Mismatch / off sec_*</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Not contracted</title>
+        <search base="tm_contract"><query>| search contract_group="Not contracted" | stats count</query></search>
+        <option name="underLabel">in the tool map only</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#708794"]</option>
+        <drilldown><set token="form.cstat">Not contracted</set></drilldown>
+      </single>
+    </panel>
+  </row>
+  <row depends="$t_toolmap$">
+    <panel>
+      <single><title>Conforms</title>
+        <search base="tm_std"><query>| search std_state="conforms" | stats count</query></search>
+        <option name="underLabel">live family = standard - click to clear</option><option name="colorMode">none</option>
         <drilldown><set token="form.state">*</set></drilldown>
       </single>
     </panel>
     <panel>
-      <single><title>Conforms</title>
-        <search base="tm_scoped"><query>| search state="conforms" | stats count</query></search>
-        <option name="underLabel">live family = standard</option><option name="colorMode">none</option>
-        <drilldown><set token="form.state">conforms</set></drilldown>
-      </single>
-    </panel>
-    <panel>
       <single><title>Mismatch</title>
-        <search base="tm_scoped"><query>| search state="MISMATCH" | stats count</query></search>
+        <search base="tm_std"><query>| search std_state="MISMATCH" | stats count</query></search>
         <option name="underLabel">all data off standard</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#DC4E41"]</option>
         <drilldown><set token="form.state">MISMATCH</set></drilldown>
       </single>
     </panel>
     <panel>
       <single><title>Partial</title>
-        <search base="tm_scoped"><query>| search state="PARTIAL" | stats count</query></search>
+        <search base="tm_std"><query>| search std_state="PARTIAL" | stats count</query></search>
         <option name="underLabel">some data off standard</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F8BE34"]</option>
         <drilldown><set token="form.state">PARTIAL</set></drilldown>
       </single>
     </panel>
     <panel>
       <single><title>No standard set</title>
-        <search base="tm_scoped"><query>| search state="NO STANDARD SET" | stats count</query></search>
+        <search base="tm_std"><query>| search std_state="NO STANDARD SET" | stats count</query></search>
         <option name="underLabel">needs a family / placement rule</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F1813F"]</option>
         <drilldown><set token="form.state">NO STANDARD SET</set></drilldown>
       </single>
     </panel>
     <panel>
       <single><title>No data (7d)</title>
-        <search base="tm_scoped"><query>| search state="NO DATA (7d)" | stats count</query></search>
-        <option name="underLabel">mapped but not flowing</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#708794"]</option>
+        <search base="tm_std"><query>| search std_state="NO DATA (7d)" | stats count</query></search>
+        <option name="underLabel">no events in 7 days</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#708794"]</option>
         <drilldown><set token="form.state">NO DATA (7d)</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Tool unmapped</title>
+        <search base="tm_std"><query>| search tool_source="unmapped" | stats count</query></search>
+        <option name="underLabel">no tool map or contract vendor</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F8BE34"]</option>
+        <drilldown><set token="form.f_tool">(unmapped)</set></drilldown>
       </single>
     </panel>
   </row>
   <row depends="$t_toolmap$">
-    <panel><title>Tool to sourcetype to index family - standard vs. where the data lives (7d, as of $tm_as_of$ by DC-15b)</title>
+    <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d)</title>
       <table>
-        <search base="tm_scoped"><query>| search state="$state$"</query></search>
+        <search base="tm_scoped"><query>| search contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | fields - contract_group as_of</query></search>
         <option name="count">25</option>
         <option name="drilldown">none</option>
-        <format type="color" field="state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
+        <format type="color" field="std_state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
+        <format type="color" field="contract_status"><colorPalette type="map">{"Active":#53A051,"Stopped":#DC4E41,"Never received":#F1813F,"Not contracted":#708794,"Live off sec_*":#DC4E41,"Mismatch":#DC4E41}</colorPalette></format>
+        <format type="color" field="tool_source"><colorPalette type="map">{"tool map":#53A051,"contract vendor/product":#006D9C,"unmapped":#F8BE34}</colorPalette></format>
       </table>
     </panel>
   </row>
