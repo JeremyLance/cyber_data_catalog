@@ -166,9 +166,17 @@
     </panel>
   </row>
   <row depends="$t_toolmap$">
-    <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d) - use Export CSV for the auditor</title>
+    <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d)</title>
+      <html><div style="font-size:12px;padding:2px 0 6px">
+        <b>tool_source</b> - where the <b>tool</b> name came from:
+        <b>tool map</b> = curated by our team in dc_tool_sourcetype_map;
+        <b>contract vendor/product</b> = built from the contract master's vendor and product fields (accurate, raw wording - candidates to add to the tool map);
+        <b>unmapped</b> = no name in either source.
+        <b>family_basis</b> = where the standard family came from (tool map or placement rule).
+        Use the export icon under the table for the auditor.
+      </div></html>
       <table>
-        <search base="tm_scoped"><query>| search contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | fields - contract_group</query></search>
+        <search depends="$t_toolmap$"><query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | search tool="*$f_tool$*" standard_family="$f_fam$" contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | table contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d as_of</query><earliest>-1m</earliest><latest>now</latest></search>
         <option name="count">25</option>
         <option name="drilldown">none</option>
         <format type="color" field="std_state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
