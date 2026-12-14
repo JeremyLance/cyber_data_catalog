@@ -1,31 +1,153 @@
-<dashboard script="dc_table_export.js" theme="dark" version="1.1">
+<form script="dc_table_export.js" theme="dark" version="1.1">
   <label>Cyber Data Catalog - Index Standard Conformance</label>
   <description>Does the data actually live where the ESRO index naming standard says it should, and what does each family cost?</description>
-  <row>
-    <panel><title>Conformance findings</title>
-      <chart><search><query>| inputlookup dc_index_conformance_lookup | stats count by finding_type severity</query><earliest>-1m</earliest></search>
-        <option name="charting.chart">bar</option><option name="charting.chart.stackMode">stacked</option></chart></panel>
-    <panel><title>Ingest cost by index family</title>
-      <table><search><query>| inputlookup dc_cost_lookup where scope_type="dataset" | stats sum(gb_per_day) as gb_per_day, sum(est_annual_cost) as est_annual_cost, dc(scope_id) as datasets by index_family domain_group | eval gb_per_day=round(gb_per_day,2) | sort - est_annual_cost</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
+
+  <init>
+    <set token="t_toolmap">1</set>
+  </init>
+
+  <!-- v11.3: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load. Tiles and table post-process this. -->
+  <search id="tm_base" depends="$t_toolmap$">
+    <query>| inputlookup dc_tool_map_status_lookup | eval as_of=strftime(checked,"%Y-%m-%d %H:%M") | table state canonical_tool tool_names sourcetype standard_family actual_family off_standard indexes events_7d as_of</query>
+    <earliest>-1m</earliest>
+    <latest>now</latest>
+    <done><set token="tm_as_of">$result.as_of$</set></done>
+  </search>
+  <!-- tool + family filters only (tiles ignore the state filter so they always show the full split) -->
+  <search id="tm_scoped" base="tm_base">
+    <query>| search canonical_tool="$f_tool$" standard_family="$f_fam$"</query>
+  </search>
+
+  <fieldset submitButton="false" autoRun="true">
+    <input type="link" token="tab" searchWhenChanged="true">
+      <label></label>
+      <choice value="toolmap">Tool Map</choice>
+      <choice value="findings">Findings</choice>
+      <choice value="families">Families</choice>
+      <choice value="cost">Cost</choice>
+      <default>toolmap</default>
+      <change>
+        <condition value="toolmap"><set token="t_toolmap">1</set><unset token="t_findings"></unset><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
+        <condition value="findings"><unset token="t_toolmap"></unset><set token="t_findings">1</set><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
+        <condition value="families"><unset token="t_toolmap"></unset><unset token="t_findings"></unset><set token="t_families">1</set><unset token="t_cost"></unset></condition>
+        <condition value="cost"><unset token="t_toolmap"></unset><unset token="t_findings"></unset><unset token="t_families"></unset><set token="t_cost">1</set></condition>
+      </change>
+    </input>
+    <input type="dropdown" token="f_tool" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>Tool</label>
+      <choice value="*">All</choice>
+      <default>*</default>
+      <fieldForLabel>canonical_tool</fieldForLabel>
+      <fieldForValue>canonical_tool</fieldForValue>
+      <search><query>| inputlookup dc_tool_sourcetype_map | stats count by canonical_tool | sort canonical_tool</query><earliest>-1m</earliest></search>
+    </input>
+    <input type="dropdown" token="state" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>State</label>
+      <choice value="*">All</choice>
+      <choice value="MISMATCH">MISMATCH</choice>
+      <choice value="PARTIAL">PARTIAL</choice>
+      <choice value="NO STANDARD SET">NO STANDARD SET</choice>
+      <choice value="NO DATA (7d)">NO DATA (7d)</choice>
+      <choice value="conforms">conforms</choice>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="f_fam" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>Standard index family</label>
+      <choice value="*">All</choice>
+      <choice value="(none)">(none set)</choice>
+      <default>*</default>
+      <fieldForLabel>index_family</fieldForLabel>
+      <fieldForValue>index_family</fieldForValue>
+      <search><query>| inputlookup dc_index_registry | stats count by index_family | sort index_family</query><earliest>-1m</earliest></search>
+    </input>
+  </fieldset>
+
+  <!-- ===== Tool Map ===== -->
+  <row depends="$t_toolmap$">
+    <panel>
+      <single><title>Tool / sourcetype pairs</title>
+        <search base="tm_scoped"><query>| stats count</query></search>
+        <option name="underLabel">in view - click to clear state</option><option name="colorMode">none</option>
+        <drilldown><set token="form.state">*</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Conforms</title>
+        <search base="tm_scoped"><query>| search state="conforms" | stats count</query></search>
+        <option name="underLabel">live family = standard</option><option name="colorMode">none</option>
+        <drilldown><set token="form.state">conforms</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Mismatch</title>
+        <search base="tm_scoped"><query>| search state="MISMATCH" | stats count</query></search>
+        <option name="underLabel">all data off standard</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#DC4E41"]</option>
+        <drilldown><set token="form.state">MISMATCH</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>Partial</title>
+        <search base="tm_scoped"><query>| search state="PARTIAL" | stats count</query></search>
+        <option name="underLabel">some data off standard</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F8BE34"]</option>
+        <drilldown><set token="form.state">PARTIAL</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>No standard set</title>
+        <search base="tm_scoped"><query>| search state="NO STANDARD SET" | stats count</query></search>
+        <option name="underLabel">needs a family / placement rule</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F1813F"]</option>
+        <drilldown><set token="form.state">NO STANDARD SET</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>No data (7d)</title>
+        <search base="tm_scoped"><query>| search state="NO DATA (7d)" | stats count</query></search>
+        <option name="underLabel">mapped but not flowing</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#708794"]</option>
+        <drilldown><set token="form.state">NO DATA (7d)</set></drilldown>
+      </single>
+    </panel>
   </row>
-  <row>
+  <row depends="$t_toolmap$">
+    <panel><title>Tool to sourcetype to index family - standard vs. where the data lives (7d, as of $tm_as_of$ by DC-15b)</title>
+      <table>
+        <search base="tm_scoped"><query>| search state="$state$"</query></search>
+        <option name="count">25</option>
+        <option name="drilldown">none</option>
+        <format type="color" field="state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
+
+  <!-- ===== Findings ===== -->
+  <row depends="$t_findings$">
+    <panel><title>Conformance findings</title>
+      <chart><search depends="$t_findings$"><query>| inputlookup dc_index_conformance_lookup | stats count by finding_type severity</query><earliest>-1m</earliest></search>
+        <option name="charting.chart">bar</option><option name="charting.chart.stackMode">stacked</option><option name="height">220</option></chart></panel>
+    <panel><title>Index names that do not match the standard</title>
+      <table><search depends="$t_findings$"><query>| inputlookup dc_index_conformance_lookup | where finding_type!="misplaced_data" | table severity finding_type index index_family uhgid events_24h remediation | sort severity finding_type</query><earliest>-1m</earliest></search><option name="count">10</option></table></panel>
+  </row>
+  <row depends="$t_findings$">
     <panel><title>Misplaced data - sourcetype sits outside its standard family</title>
-      <table><search><query>| inputlookup dc_index_conformance_lookup where finding_type="misplaced_data" | lookup dc_datasets_lookup dataset_id OUTPUT ae_name declared_tier technical_owner | table severity sourcetype index index_family expected_family uhgid ae_name declared_tier events_24h basis remediation | sort severity - events_24h</query><earliest>-1m</earliest></search><option name="count">30</option>
+      <table><search depends="$t_findings$"><query>| inputlookup dc_index_conformance_lookup where finding_type="misplaced_data" | lookup dc_datasets_lookup dataset_id OUTPUT ae_name declared_tier technical_owner | table severity sourcetype index index_family expected_family uhgid ae_name declared_tier events_24h basis remediation | sort severity - events_24h</query><earliest>-1m</earliest></search><option name="count">20</option>
         <format type="color" field="severity"><colorPalette type="map">{"finding":#DC4E41,"advisory":#F8BE34}</colorPalette></format>
       </table></panel>
   </row>
-  <row>
-    <panel><title>Index names that do not match the standard</title>
-      <table><search><query>| inputlookup dc_index_conformance_lookup | where finding_type!="misplaced_data" | table severity finding_type index index_family uhgid events_24h remediation | sort severity finding_type</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
+
+  <!-- ===== Families ===== -->
+  <row depends="$t_families$">
+    <panel><title>Families in use (24h)</title>
+      <table><search depends="$t_families$"><query>| tstats count as events where `dc_scope_indexes` `dc_indexed_within(-24h)` earliest=-24h by index sourcetype | `dc_drop_future_log_pairs` | `dc_key` | `dc_index_family` | stats sum(events) as events_24h, dc(sourcetype) as sourcetypes, dc(uhgid) as tenants by index_family | lookup dc_index_registry index_family OUTPUT domain_group status purpose | eval status=coalesce(status,"NOT IN STANDARD") | table index_family domain_group status tenants sourcetypes events_24h purpose | sort - events_24h</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
+    <panel><title>Approved families with no data (7d)</title>
+      <table><search depends="$t_families$"><query>| inputlookup dc_index_registry | join type=left index_family [| tstats count as ev where `dc_scope_indexes` `dc_indexed_within(-7d)` earliest=-7d by index sourcetype | `dc_drop_future_log_pairs` | `dc_key` | `dc_index_family` | stats sum(ev) as events_7d, dc(uhgid) as tenants by index_family] | fillnull value=0 events_7d tenants | eval state=if(events_7d=0,"APPROVED BUT UNUSED","in use") | table index_family domain_group scope status state tenants events_7d purpose conformance_issue | sort state index_family</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
   </row>
-  <row>
-    <panel><title>Families in use</title>
-      <table><search><query>| tstats count as events where `dc_scope_indexes` `dc_indexed_within(-24h)` earliest=-24h by index sourcetype | `dc_drop_future_log_pairs` | `dc_key` | `dc_index_family` | stats sum(events) as events_24h, dc(sourcetype) as sourcetypes, dc(uhgid) as tenants by index_family | lookup dc_index_registry index_family OUTPUT domain_group status purpose | eval status=coalesce(status,"NOT IN STANDARD") | table index_family domain_group status tenants sourcetypes events_24h purpose | sort - events_24h</query><earliest>-1m</earliest></search><option name="count">40</option></table></panel>
-    <panel><title>Approved families with no data</title>
-      <table><search><query>| inputlookup dc_index_registry | join type=left index_family [| tstats count as ev where `dc_scope_indexes` `dc_indexed_within(-7d)` earliest=-7d by index sourcetype | `dc_drop_future_log_pairs` | `dc_key` | `dc_index_family` | stats sum(ev) as events_7d, dc(uhgid) as tenants by index_family] | fillnull value=0 events_7d tenants | eval state=if(events_7d=0,"APPROVED BUT UNUSED","in use") | table index_family domain_group scope status state tenants events_7d purpose conformance_issue | sort state index_family</query><earliest>-1m</earliest></search><option name="count">40</option></table></panel>
+
+  <!-- ===== Cost ===== -->
+  <row depends="$t_cost$">
+    <panel><title>Ingest cost by index family</title>
+      <table><search depends="$t_cost$"><query>| inputlookup dc_cost_lookup where scope_type="dataset" | stats sum(gb_per_day) as gb_per_day, sum(est_annual_cost) as est_annual_cost, dc(scope_id) as datasets by index_family domain_group | eval gb_per_day=round(gb_per_day,2) | sort - est_annual_cost</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
   </row>
-  <row>
+  <row depends="$t_cost$">
     <panel><title>Byte baselines and payload shape</title>
-      <table><search><query>| inputlookup dc_volume_baselines_lookup | lookup dc_datasets_lookup dataset_id OUTPUT ae_name declared_tier sourcetype | eval median_gb_day=round(median_gb_day,3), median_bytes_per_event=round(median_bytes_per_event,0) | table dataset_id ae_name sourcetype index_family declared_tier median_gb_day mad_gb_day median_bytes_per_event mad_bytes_per_event days_sampled | sort - median_gb_day</query><earliest>-1m</earliest></search><option name="count">40</option></table></panel>
+      <table><search depends="$t_cost$"><query>| inputlookup dc_volume_baselines_lookup | lookup dc_datasets_lookup dataset_id OUTPUT ae_name declared_tier sourcetype | eval median_gb_day=round(median_gb_day,3), median_bytes_per_event=round(median_bytes_per_event,0) | table dataset_id ae_name sourcetype index_family declared_tier median_gb_day mad_gb_day median_bytes_per_event mad_bytes_per_event days_sampled | sort - median_gb_day</query><earliest>-1m</earliest></search><option name="count">20</option></table></panel>
   </row>
-</dashboard>
+</form>

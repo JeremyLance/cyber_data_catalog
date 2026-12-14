@@ -1,0 +1,58 @@
+tool,canonical_tool,sourcetype,index_family,family_basis,notes
+Proofpoint,Proofpoint,pps_mail_log,,,
+Proofpoint,Proofpoint,pps_filter_log,,,
+Microsoft (Windows),Microsoft (Windows),XmlWinEventLog,sec_os,placement rule 20,
+Windows,Windows,XmlWinEventLog,sec_os,placement rule 20,
+Windows DNS,Windows DNS,MSAD:NT6:DNS,sec_dns,placement rule 2,
+Windows DHCP,Windows DHCP,DhcpSrvLog,,,
+Active Directory,Active Directory,ActiveDirectory,sec_auth,placement rule 9,
+Active Directory,Active Directory,MSAD:NT6:Netlogon,sec_auth,placement rule 9,
+Windows AD,Active Directory,ActiveDirectory,sec_auth,placement rule 9,alias of Active Directory
+Windows AD,Active Directory,MSAD:NT6:Netlogon,sec_auth,placement rule 9,alias of Active Directory
+Microsoft Active Directory,Active Directory,ActiveDirectory,sec_auth,placement rule 9,alias of Active Directory
+Microsoft Active Directory,Active Directory,MSAD:NT6:Netlogon,sec_auth,placement rule 9,alias of Active Directory
+Microsoft 365,Microsoft 365,o365:management:activity,sec_saas,placement rule 18,
+Azure AD,Azure AD,azure:monitor:aad,sec_auth,placement rule 10,
+Entra ID,Azure AD,azure:monitor:aad,sec_auth,placement rule 10,alias of Azure AD
+Palo Alto,Palo Alto,pan:traffic,sec_firewall,placement rule 12,GlobalProtect (pan:globalprotect) is optional; label manually
+Palo Alto,Palo Alto,pan:threat,sec_firewall,placement rule 12,
+Fortinet (FortiGate),Fortinet (FortiGate),Fortigate_log,sec_firewall,placement rule 12,
+Fortinet (FortiWeb),Fortinet (FortiWeb),Fortiweb_log,,,
+GuardDuty,GuardDuty,aws:cloudwatch:guardduty,sec_aws,placement rule 15,
+Okta,Okta,OktaIM2:log,sec_auth,placement rule 10,
+Infoblox,Infoblox,infoblox:dns,sec_dns,placement rule 2,Threat Protect (infoblox:threatprotect) is optional; label manually
+Infoblox,Infoblox,infoblox:dhcp,sec_dhcp,placement rule 1,
+Kubernetes,Kubernetes,kube:events,,,
+Kubernetes,Kubernetes,kube:object:pods,,,
+Kubernetes,Kubernetes,kube:object:customresourcedefinitions,,,
+Kubernetes,Kubernetes,kube:object:networkpolicies,,,
+Microsoft 365,Microsoft 365,o365:graph:api,sec_saas,placement rule 18,
+Delinea,Delinea,delinea,sec_auth,placement rule 10,delinea:secretserver is being retired
+vSphere,vSphere,vmw-syslog,,,
+Vcenter,vSphere,vmw-syslog,,,alias of vSphere
+VMware ESXi,vSphere,vmw-syslog,,,alias of vSphere
+ESXi,vSphere,vmw-syslog,,,alias of vSphere
+Cisco ASA,Cisco ASA,cisco:asa,sec_firewall,placement rule 12,
+Prisma Cloud,Prisma Cloud,Prisma:CSPM:Cloud,sec_xspm,placement rule 19,
+Prisma CSPM,Prisma Cloud,Prisma:CSPM:Cloud,sec_xspm,placement rule 19,alias of Prisma Cloud
+Cloudflare,Cloudflare,cloudflare:json,sec_waf,placement rule 3,
+Cisco Duo,Cisco Duo,cisco:duo:authentication,sec_auth,placement rule 10,
+Duo,Cisco Duo,cisco:duo:authentication,sec_auth,placement rule 10,alias of Cisco Duo
+Cisco ISE,Cisco ISE,cisco:ise:syslog,sec_auth,placement rule 11,
+CyberArk,CyberArk,cyberark:epv:cef,sec_auth,placement rule 10,
+F5 ASM,F5 ASM,f5:bigip:asm:syslog,sec_waf,placement rule 3,
+Blue Coat,Blue Coat,bluecoat:proxysg:access:syslog,sec_proxy,placement rule 8,
+Bluecoat,Blue Coat,bluecoat:proxysg:access:syslog,sec_proxy,placement rule 8,alias of Blue Coat
+SailPoint,SailPoint,sailpoint_identitynow,,,
+Thinkst Canary,Thinkst Canary,canarytools:incident,sec_ndr,placement rule 14,
+Canary,Thinkst Canary,canarytools:incident,sec_ndr,placement rule 14,alias of Thinkst Canary
+WatchGuard,WatchGuard,watchguard:firebox:syslog,,,
+Trellix,Trellix,fe_cef_syslog,,,
+FireEye,Trellix,fe_cef_syslog,,,alias of Trellix
+Lenel OnGuard,Lenel OnGuard,onguard,sec_badge,placement rule 28,
+RSA NetWitness,RSA NetWitness,rsa:netwitness,,,
+Ivanti,Ivanti,appsense,sec_appcontrol,placement rule 22,
+AppSense,Ivanti,appsense,sec_appcontrol,placement rule 22,alias of Ivanti
+Netscaler WAF,Netscaler WAF,citrix:netscaler:appfw,sec_waf,placement rule 3,generic Netscaler intentionally unmapped
+Microsoft (IIS),Microsoft (IIS),ms:iis:auto,sec_weblogs,placement rule 21,
+ServiceNow,ServiceNow,snow:sys_user_login_history,sec_auth,placement rule 11,
