@@ -9,7 +9,7 @@
   <!-- v11.4: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load.
        One row per sourcetype: the contract universe (same as CIM Command Center) + uncontracted tool-map sourcetypes. -->
   <search id="tm_base" depends="$t_toolmap$">
-    <query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | table contract_group contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard indexes events_7d as_of</query>
+    <query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | table contract_group contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d as_of</query>
     <earliest>-1m</earliest>
     <latest>now</latest>
     <done><set token="tm_as_of">$result.as_of$</set></done>
@@ -75,7 +75,7 @@
 
   <!-- ===== Tool Map ===== -->
   <row depends="$t_toolmap$">
-    <panel><html><div style="font-size:12px">Row 1 = <b>contract status</b> (same universe and logic as the CIM Command Center). Row 2 = <b>index standard state</b>: does the 7-day data sit in the family the standard names? <b>tool</b> comes from the tool map, else contract vendor / product (<b>tool_source</b>). Click a tile to filter. Refreshed daily by DC-15b, as of $tm_as_of$.</div></html></panel>
+    <panel><html><div style="font-size:12px">Row 1 = <b>contract status</b> (same universe and logic as the CIM Command Center). Row 2 = <b>index standard state</b>: does the 7-day data sit in the family the standard names? <b>tool</b> comes from the tool map, else contract vendor / product (<b>tool_source</b>). Click a tile to filter. Live data per DC-38e (same as the CIM Command Center). Refreshed daily by DC-15b, as of $tm_as_of$.</div></html></panel>
   </row>
   <row depends="$t_toolmap$">
     <panel>
@@ -166,9 +166,9 @@
     </panel>
   </row>
   <row depends="$t_toolmap$">
-    <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d)</title>
+    <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d) - use Export CSV for the auditor</title>
       <table>
-        <search base="tm_scoped"><query>| search contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | fields - contract_group as_of</query></search>
+        <search base="tm_scoped"><query>| search contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | fields - contract_group</query></search>
         <option name="count">25</option>
         <option name="drilldown">none</option>
         <format type="color" field="std_state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
