@@ -1,9 +1,9 @@
 <form script="dc_table_export.js" theme="dark" version="1.1">
   <label>Cyber Data Catalog - Index Standard Conformance</label>
-  <description>Does the data actually live where the ESRO index naming standard says it should, and what does each family cost?</description>
+  <description>New to the team? Start on Guide: how ESRO indexes are named, which index a tool or sourcetype belongs in, and what should be in each index.</description>
 
   <init>
-    <set token="t_toolmap">1</set>
+    <set token="t_guide">1</set>
   </init>
 
   <!-- v11.4: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load.
@@ -25,16 +25,18 @@
   <fieldset submitButton="false" autoRun="true">
     <input type="link" token="tab" searchWhenChanged="true">
       <label></label>
+      <choice value="guide">Guide</choice>
       <choice value="toolmap">Tool Map</choice>
       <choice value="findings">Findings</choice>
       <choice value="families">Families</choice>
       <choice value="cost">Cost</choice>
-      <default>toolmap</default>
+      <default>guide</default>
       <change>
-        <condition value="toolmap"><set token="t_toolmap">1</set><unset token="t_findings"></unset><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
-        <condition value="findings"><unset token="t_toolmap"></unset><set token="t_findings">1</set><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
-        <condition value="families"><unset token="t_toolmap"></unset><unset token="t_findings"></unset><set token="t_families">1</set><unset token="t_cost"></unset></condition>
-        <condition value="cost"><unset token="t_toolmap"></unset><unset token="t_findings"></unset><unset token="t_families"></unset><set token="t_cost">1</set></condition>
+        <condition value="guide"><set token="t_guide">1</set><unset token="t_toolmap"></unset><unset token="t_findings"></unset><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
+        <condition value="toolmap"><unset token="t_guide"></unset><set token="t_toolmap">1</set><unset token="t_findings"></unset><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
+        <condition value="findings"><unset token="t_guide"></unset><unset token="t_toolmap"></unset><set token="t_findings">1</set><unset token="t_families"></unset><unset token="t_cost"></unset></condition>
+        <condition value="families"><unset token="t_guide"></unset><unset token="t_toolmap"></unset><unset token="t_findings"></unset><set token="t_families">1</set><unset token="t_cost"></unset></condition>
+        <condition value="cost"><unset token="t_guide"></unset><unset token="t_toolmap"></unset><unset token="t_findings"></unset><unset token="t_families"></unset><set token="t_cost">1</set></condition>
       </change>
     </input>
     <input type="text" token="f_tool" searchWhenChanged="true" depends="$t_toolmap$">
@@ -72,6 +74,80 @@
       <search><query>| inputlookup dc_index_registry | stats count by index_family | sort index_family</query><earliest>-1m</earliest></search>
     </input>
   </fieldset>
+
+  <!-- ===== Guide (new team members) - reads dc_index_registry + dc_tool_map_status (KV), no live searches ===== -->
+  <row depends="$t_guide$">
+    <panel><title>How ESRO security indexes are named</title>
+      <html><div style="font-size:13px;line-height:1.55">
+        <p>Every security index follows <code>sec_&lt;family&gt;_&lt;scope&gt;</code>.
+          The <b>family</b> says <i>what kind of data</i> it holds (auth, firewall, email ...). The <b>scope</b> says <i>whose</i> data it is.</p>
+        <ul>
+          <li><code>_core</code> - shared, enterprise-wide data. Example: <code>sec_auth_core</code></li>
+          <li><code>_uhgid-NNNNNN</code> - one tenant's data, using that tenant's 6-digit UHGID. Example: <code>sec_auth_uhgid-000297</code></li>
+        </ul>
+        <p>Same family = same kind of data, whatever the scope: <code>sec_auth_core</code> and <code>sec_auth_uhgid-000297</code> are both <b>sec_auth</b>.
+          A tool's logs should land in its standard family; core or tenant depends on who owns the data.
+          <code>sec_other</code> is quarantine for data not yet classified - it should not stay there. Anything not matching the pattern is non-conforming (see the Findings tab).</p>
+        <p><b>Use this tab to:</b> (1) find which index a tool or sourcetype belongs in, (2) pick an index family to see what should be in it and what is actually there, and what needs to move.</p>
+      </div></html>
+    </panel>
+  </row>
+  <row depends="$t_guide$">
+    <panel><title>1. Which index does a tool or sourcetype belong in?</title>
+      <input type="text" token="g_find" searchWhenChanged="true">
+        <label>Tool or sourcetype contains</label>
+        <default></default>
+        <initialValue></initialValue>
+      </input>
+      <table>
+        <search depends="$t_guide$"><query>| inputlookup dc_tool_map_status_lookup | search tool="*$g_find$*" OR sourcetype="*$g_find$*" OR aliases="*$g_find$*" | lookup dc_index_registry index_family as standard_family OUTPUT core_index as expected_core_index, tenant_pattern as expected_tenant_index, domain_group | eval expected_core_index=coalesce(expected_core_index,"(no standard yet)"), where_it_is_now=coalesce(actual_indexes,"(no data in 7d)") | sort tool sourcetype | table tool sourcetype standard_family expected_core_index expected_tenant_index where_it_is_now std_state</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+        <format type="color" field="std_state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
+  <row depends="$t_guide$">
+    <panel><title>2. What belongs in $g_fam$ - expected vs. actually seen (7d)</title>
+      <input type="dropdown" token="g_fam" searchWhenChanged="true">
+        <label>Index family</label>
+        <fieldForLabel>label</fieldForLabel>
+        <fieldForValue>index_family</fieldForValue>
+        <search><query>| inputlookup dc_index_registry | eval label=index_family." - ".domain_group | sort domain_group index_family | table index_family label</query><earliest>-1m</earliest></search>
+        <default>sec_auth</default>
+      </input>
+      <html><div style="font-size:12px;padding:2px 0 6px">
+        <b>belongs here</b> = standard is $g_fam$ and data is here.
+        <b>expected, not here</b> = standard is $g_fam$ but no data in it (check where it landed).
+        <b>MOVE</b> = data is in $g_fam$ but its standard is another family (<b>move_to</b>) - candidate to re-route.
+        <b>here, no standard set</b> = needs a family decision.
+      </div></html>
+      <table>
+        <search depends="$t_guide$"><query>| inputlookup dc_tool_map_status_lookup | eval expected=if(standard_family="$g_fam$",1,0), seen=if(match(coalesce(actual_family,""),"(^|, )$g_fam$(,|$)"),1,0) | where expected=1 OR seen=1 | eval ai=split(actual_indexes,", ") | eval indexes_here=mvjoin(mvfilter(match(ai,"^$g_fam$_")),", "), verdict=case(expected=1 AND seen=1,"belongs here", expected=1,"expected, not here", standard_family="(none)","here, no standard set", 1=1,"MOVE"), move_to=if(verdict="MOVE",standard_family,null()) | eval sort_order=case(verdict="MOVE",1, verdict="here, no standard set",2, verdict="expected, not here",3, 1=1,4) | sort sort_order tool | table verdict move_to tool sourcetype standard_family indexes_here actual_indexes events_7d</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+        <format type="color" field="verdict"><colorPalette type="map">{"MOVE":#DC4E41,"here, no standard set":#F1813F,"expected, not here":#708794,"belongs here":#53A051}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
+  <row depends="$t_guide$">
+    <panel><title>3. The index naming standard (same as the ESRO spreadsheet) - tool columns update daily from DC-15b</title>
+      <input type="dropdown" token="g_dom" searchWhenChanged="true">
+        <label>Domain group</label>
+        <choice value="*">All</choice>
+        <default>*</default>
+        <fieldForLabel>domain_group</fieldForLabel>
+        <fieldForValue>domain_group</fieldForValue>
+        <search><query>| inputlookup dc_index_registry | stats count by domain_group | sort domain_group</query><earliest>-1m</earliest></search>
+      </input>
+      <html><div style="font-size:12px;padding:2px 0 6px"><b>purpose</b> = approved ESRO wording (curated). <b>tools_expected</b> = tools whose standard family is this one. <b>tools_live_here</b> = those actually sending data into it (7d). <b>tool_count</b> = live / expected.</div></html>
+      <table>
+        <search depends="$t_guide$"><query>| inputlookup dc_index_registry | search domain_group="$g_dom$" | eval in_reg=1 | append [| inputlookup dc_tool_map_status_lookup | where standard_family!="(none)" | eval index_family=standard_family, live=if(std_state="conforms" OR std_state="PARTIAL",1,0) | stats values(tool) as tools_expected, values(eval(if(live=1,tool,null()))) as tools_live_here by index_family] | stats values(*) as * by index_family | where in_reg=1 | eval tool_count=coalesce(mvcount(tools_live_here),0)." / ".coalesce(mvcount(tools_expected),0), tools_expected=mvjoin(tools_expected,"; "), tools_live_here=mvjoin(tools_live_here,"; ") | sort domain_group index_family | table domain_group index_family core_index tenant_pattern purpose tools_expected tools_live_here tool_count standard_notes status</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
 
   <!-- ===== Tool Map ===== -->
   <row depends="$t_toolmap$">

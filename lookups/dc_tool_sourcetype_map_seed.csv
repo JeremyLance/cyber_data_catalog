@@ -17,7 +17,7 @@ Entra ID,Azure AD,azure:monitor:aad,sec_auth,placement rule 10,alias of Azure AD
 Palo Alto,Palo Alto,pan:traffic,sec_firewall,placement rule 12,GlobalProtect (pan:globalprotect) is optional; label manually
 Palo Alto,Palo Alto,pan:threat,sec_firewall,placement rule 12,
 Fortinet (FortiGate),Fortinet (FortiGate),Fortigate_log,sec_firewall,placement rule 12,
-Fortinet (FortiWeb),Fortinet (FortiWeb),Fortiweb_log,,,
+Fortinet (FortiWeb),Fortinet (FortiWeb),Fortiweb_log,sec_waf,manual (FortiWeb is a WAF),
 GuardDuty,GuardDuty,aws:cloudwatch:guardduty,sec_aws,placement rule 15,
 Okta,Okta,OktaIM2:log,sec_auth,placement rule 10,
 Infoblox,Infoblox,infoblox:dns,sec_dns,placement rule 2,Threat Protect (infoblox:threatprotect) is optional; label manually

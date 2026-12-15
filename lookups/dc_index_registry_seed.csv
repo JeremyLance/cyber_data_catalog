@@ -5,7 +5,7 @@ sec_firewall,Network & Perimeter,both,sec_firewall_core,sec_firewall_uhgid-<NNNN
 sec_proxy,Network & Perimeter,core,sec_proxy_core,sec_proxy_uhgid-<NNNNNN>,^sec_proxy_(core|uhgid-\d+)$,"Web proxy logs -> BlueCoat, Zscaler, ?",,,approved
 sec_dns,Network & Perimeter,both,sec_dns_core,sec_dns_uhgid-<NNNNNN>,^sec_dns_(core|uhgid-\d+)$,DNS queries/resolution,,,approved
 sec_traffic,Network & Perimeter,core,sec_traffic_core,sec_traffic_uhgid-<NNNNNN>,^sec_traffic_(core|uhgid-\d+)$,"Netflow, cloud service provider flow logs (AWS, Azure, GCP); Endace/zeek logs",,,approved
-sec_waf,Network & Perimeter,core,sec_waf_core,sec_waf_uhgid-<NNNNNN>,^sec_waf_(core|uhgid-\d+)$,"WAF logs, F5, Cloudflare, AWS, Azure, GCP || DUPLICATE DEFINITION: WAF logs (Akamai, Cloudflare)",,DUPLICATE: defined under two domain groups (Network & Perimeter and Application & API Security) - single owner required,approved
+sec_waf,Network & Perimeter,core,sec_waf_core,sec_waf_uhgid-<NNNNNN>,^sec_waf_(core|uhgid-\d+)$,"WAF logs - F5, Cloudflare, Akamai, AWS, Azure, GCP",,DUPLICATE: defined under two domain groups (Network & Perimeter and Application & API Security) - single owner required,approved
 sec_loadbalancer,Network & Perimeter,core,sec_loadbalancer_core,sec_loadbalancer_uhgid-<NNNNNN>,^sec_loadbalancer_(core|uhgid-\d+)$,"Load Balancer logs - F5, AWS ALB, Azure, GCP",,,approved
 sec_dhcp,Network & Perimeter,both,sec_dhcp_core,sec_dhcp_uhgid-<NNNNNN>,^sec_dhcp_(core|uhgid-\d+)$,DHCP logs,,,approved
 sec_ndr,Network & Perimeter,core,sec_ndr_core,sec_ndr_uhgid-<NNNNNN>,^sec_ndr_(core|uhgid-\d+)$,network detection and response alerts,,CASING: written as Sec_NDR_core in the standard; Splunk index names must be lowercase (sec_ndr_core),approved
