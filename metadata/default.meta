@@ -80,6 +80,9 @@ owner = svc_datacatalog
 [savedsearches/DC%20-%2015b%20-%20Tool%20to%20index%20standard%20map]
 owner = svc_datacatalog
 
+[savedsearches/DC%20-%2015c%20-%20TA%20coverage%20by%20index%20and%20sourcetype]
+owner = svc_datacatalog
+
 [savedsearches/DC%20-%2016%20-%20Index%20naming%20standard%20conformance]
 owner = svc_datacatalog
 

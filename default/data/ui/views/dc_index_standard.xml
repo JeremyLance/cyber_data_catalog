@@ -9,7 +9,7 @@
   <!-- v11.4: reads dc_tool_map_status (KV, written daily by DC-15b) - no tstats at page load.
        One row per sourcetype: the contract universe (same as CIM Command Center) + uncontracted tool-map sourcetypes. -->
   <search id="tm_base" depends="$t_toolmap$">
-    <query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | table contract_group contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d as_of</query>
+    <query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | table contract_group contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d ta_state ta_app ta_pairs_ok ta_issue_indexes as_of</query>
     <earliest>-1m</earliest>
     <latest>now</latest>
     <done><set token="tm_as_of">$result.as_of$</set></done>
@@ -52,6 +52,17 @@
       <choice value="Never received">Never received</choice>
       <choice value="Mismatch / off sec_*">Mismatch / off sec_*</choice>
       <choice value="Not contracted">Not contracted</choice>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="f_ta" searchWhenChanged="true" depends="$t_toolmap$">
+      <label>TA state</label>
+      <choice value="*">All</choice>
+      <choice value="NO TA">NO TA</choice>
+      <choice value="TA partial">TA partial</choice>
+      <choice value="TA, not in CIM (check)">TA, not in CIM (check)</choice>
+      <choice value="TA, CIM not expected">TA, CIM not expected</choice>
+      <choice value="TA working">TA working</choice>
+      <choice value="no live pairs">no live pairs</choice>
       <default>*</default>
     </input>
     <input type="dropdown" token="state" searchWhenChanged="true" depends="$t_toolmap$">
@@ -242,22 +253,104 @@
     </panel>
   </row>
   <row depends="$t_toolmap$">
+    <panel>
+      <single><title>TA working</title>
+        <search base="tm_scoped"><query>| search ta_state="TA working" | stats count</query></search>
+        <option name="underLabel">TA applied, CIM tags landing - click to clear</option><option name="colorMode">none</option>
+        <drilldown><set token="form.f_ta">*</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>TA, CIM not expected</title>
+        <search base="tm_scoped"><query>| search ta_state="TA, CIM not expected" | stats count</query></search>
+        <option name="underLabel">declared data model is outside the 9 checked</option><option name="colorMode">none</option>
+        <drilldown><set token="form.f_ta">TA, CIM not expected</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>TA partial</title>
+        <search base="tm_scoped"><query>| search ta_state="TA partial" | stats count</query></search>
+        <option name="underLabel">CIM capture under 95% on a pair</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F8BE34"]</option>
+        <drilldown><set token="form.f_ta">TA partial</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>TA, not in CIM (check)</title>
+        <search base="tm_scoped"><query>| search ta_state="TA, not in CIM (check)" | stats count</query></search>
+        <option name="underLabel">TA found, CIM expected, nothing landing</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#F1813F"]</option>
+        <drilldown><set token="form.f_ta">TA, not in CIM (check)</set></drilldown>
+      </single>
+    </panel>
+    <panel>
+      <single><title>No TA found</title>
+        <search base="tm_scoped"><query>| search ta_state="NO TA" | stats count</query></search>
+        <option name="underLabel">live data, no TA or custom props</option><option name="colorMode">block</option><option name="useColors">1</option><option name="rangeValues">[0]</option><option name="rangeColors">["0x53A051","#DC4E41"]</option>
+        <drilldown><set token="form.f_ta">NO TA</set></drilldown>
+      </single>
+    </panel>
+  </row>
+  <row depends="$t_toolmap$">
     <panel><title>Sourcetype to tool to index family - standard vs. where the data lives (7d)</title>
       <html><div style="font-size:12px;padding:2px 0 6px">
         <b>tool_source</b> - where the <b>tool</b> name came from:
         <b>tool map</b> = curated by our team in dc_tool_sourcetype_map;
         <b>contract vendor/product</b> = built from the contract master's vendor and product fields (accurate, raw wording - candidates to add to the tool map);
         <b>unmapped</b> = no name in either source.
-        <b>family_basis</b> = where the standard family came from (tool map or placement rule).
+        <b>family_basis</b> = where the standard family came from (tool map or placement rule). <b>ta_state</b> = worst TA result across the live index pairs (DC-15c) - see the TA evidence panel below for what to do per tenant. <b>ta_pairs_ok</b> = pairs OK / live pairs; <b>ta_issue_indexes</b> = pairs that need review.
         Use the export icon under the table for the auditor.
       </div></html>
       <table>
-        <search depends="$t_toolmap$"><query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | search tool="*$f_tool$*" standard_family="$f_fam$" contract_group="$cstat$" std_state="$state$" | sort contract_group std_state tool | table contract_status std_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d as_of</query><earliest>-1m</earliest><latest>now</latest></search>
+        <search depends="$t_toolmap$"><query>| inputlookup dc_tool_map_status_lookup | eval contract_group=if(contract_status="Mismatch" OR contract_status="Live off sec_*","Mismatch / off sec_*",contract_status), as_of=strftime(checked,"%Y-%m-%d %H:%M") | fillnull value="no live pairs" ta_state | search tool="*$f_tool$*" standard_family="$f_fam$" contract_group="$cstat$" std_state="$state$" ta_state="$f_ta$" | sort contract_group std_state tool | table contract_status std_state ta_state tool tool_source aliases sourcetype standard_family family_basis actual_family off_standard actual_indexes indexes events_7d ta_app ta_pairs_ok ta_issue_indexes as_of</query><earliest>-1m</earliest><latest>now</latest></search>
         <option name="count">25</option>
         <option name="drilldown">none</option>
         <format type="color" field="std_state"><colorPalette type="map">{"MISMATCH":#DC4E41,"PARTIAL":#F8BE34,"NO STANDARD SET":#F1813F,"NO DATA (7d)":#708794,"conforms":#53A051}</colorPalette></format>
         <format type="color" field="contract_status"><colorPalette type="map">{"Active":#53A051,"Stopped":#DC4E41,"Never received":#F1813F,"Not contracted":#708794,"Live off sec_*":#DC4E41,"Mismatch":#DC4E41}</colorPalette></format>
+        <format type="color" field="ta_state"><colorPalette type="map">{"NO TA":#DC4E41,"TA partial":#F8BE34,"TA, not in CIM (check)":#F1813F,"TA, CIM not expected":#006D9C,"TA working":#53A051,"no live pairs":#708794}</colorPalette></format>
         <format type="color" field="tool_source"><colorPalette type="map">{"tool map":#53A051,"contract vendor/product":#006D9C,"unmapped":#F8BE34}</colorPalette></format>
+      </table>
+    </panel>
+  </row>
+
+  <row depends="$t_toolmap$">
+    <panel><title>TA evidence per index / sourcetype - what to do (DC-15c, daily)</title>
+      <input type="text" token="ta_st" searchWhenChanged="true">
+        <label>Sourcetype or index contains</label>
+        <default></default>
+        <initialValue></initialValue>
+      </input>
+      <input type="dropdown" token="ta_rev" searchWhenChanged="true">
+        <label>Review</label>
+        <choice value="*">All</choice>
+        <choice value="NOT_NO_ACTION">Needs action (hide no action)</choice>
+        <choice value="Windows channel sourcetype">Windows channel sourcetype</choice>
+        <choice value="install TA">install TA</choice>
+        <choice value="tenant differs">tenant differs</choice>
+        <choice value="partial normalization">partial normalization</choice>
+        <choice value="no CIM tags">no CIM tags</choice>
+        <choice value="tags but no DM events">tags but no DM events</choice>
+        <choice value="no action">no action</choice>
+        <default>NOT_NO_ACTION</default>
+      </input>
+      <html><div style="font-size:12px;line-height:1.5;padding:2px 0 6px">
+        <b>How to review a row - four questions, left to right:</b>
+        (1) <b>Is a TA available?</b> <b>ta_source</b> / <b>ta_apps</b> - a TA app (with version) or custom props on the search head. <i>none</i> = no TA.
+        (2) <b>Is it being applied?</b> <b>search_time_kos</b> = field extractions/aliases the TA carries for this sourcetype. A per-channel Windows sourcetype (e.g. XmlWinEventLog:Security) usually shows only the TA's generic KOs - the TA's real stanza never matches.
+        (3) <b>Are CIM tags available?</b> <b>tags_state</b> / <b>tagged_eventtypes</b> - eventtypes that reference the sourcetype and carry tags.
+        (4) <b>Are the tags applied?</b> <b>cim_capture_pct</b> - % of events landing in a CIM data model; <b>declared_dm</b> = what dc_datasets expects; <b>best_cim_any</b> = best capture for the same sourcetype in any tenant.<br/>
+        <b>review</b> / <b>next_step</b> say what to do.
+        <b>Windows channel sourcetype</b> and <b>tenant differs</b> almost always mean the <b>HF</b> for that tenant: per-channel sourcetypes need the input fixed or a props/transforms rename on the HF; a sourcetype that works in one tenant but not another points at a different TA version or inputs on that tenant's HF.
+        <b>install TA</b> = no TA anywhere on the search head. <b>no CIM tags</b> = TA present but no tagged eventtype - add the vendor CIM add-on or eventtype + tags, or set cim_datamodel if CIM is not needed.
+        <b>tags but no DM events</b> = check the data model acceleration covers the index.
+        <i>This page sees the search head only - confirm TA versions on the HF directly.</i>
+      </div></html>
+      <table>
+        <search depends="$t_toolmap$"><query>| inputlookup dc_ta_coverage_lookup | search index="*$ta_st$*" OR sourcetype="*$ta_st$*" | eval rv_filter="$ta_rev$" | where rv_filter="*" OR (rv_filter="NOT_NO_ACTION" AND review!="no action") OR review=rv_filter | lookup dc_tool_map_status_lookup sourcetype OUTPUT tool | eval sort_order=case(review="Windows channel sourcetype",1, review="install TA",2, review="tenant differs",3, review="partial normalization",4, review="no CIM tags",5, review="tags but no DM events",6, 1=1,7), as_of=strftime(checked,"%Y-%m-%d %H:%M") | sort sort_order sourcetype index | table review index sourcetype tool ta_state ta_source ta_apps search_time_kos tags_state eventtypes tagged_eventtypes declared_dm cim_capture_pct best_cim_any cim_models events_7d next_step as_of</query><earliest>-1m</earliest><latest>now</latest></search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+        <option name="wrap">true</option>
+        <format type="color" field="review"><colorPalette type="map">{"no action":#53A051,"Windows channel sourcetype":#DC4E41,"install TA":#DC4E41,"tenant differs":#F1813F,"partial normalization":#F8BE34,"no CIM tags":#F1813F,"tags but no DM events":#006D9C}</colorPalette></format>
+        <format type="color" field="ta_state"><colorPalette type="map">{"NO TA":#DC4E41,"TA partial":#F8BE34,"TA, not in CIM (check)":#F1813F,"TA, CIM not expected":#006D9C,"TA working":#53A051}</colorPalette></format>
+        <format type="color" field="tags_state"><colorPalette type="map">{"CIM tags available":#53A051,"eventtypes, no tags":#F8BE34,"no eventtypes/tags":#DC4E41}</colorPalette></format>
       </table>
     </panel>
   </row>
